@@ -99,6 +99,12 @@ main :: () {
         write_type([]string)
     }
 
+    // Vectors
+    {
+        write_type(@[69]f32)
+        write_type(@[420]bool)
+    }
+
     // Recursive
     {
         Node :: struct {
@@ -283,6 +289,12 @@ write_type :: (ti: Type) {
 
         case Type_Info_Slice
             write_string("[]")
+            write_type(variant.underlying)
+
+        case Type_Info_Vector
+            write_string("@[")
+            write_s64(variant.count)
+            write_string("]")
             write_type(variant.underlying)
 
         case Type_Info_Error

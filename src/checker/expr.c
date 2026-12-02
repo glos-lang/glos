@@ -19,7 +19,7 @@ static void check_whether_member_access_is_valid(Compiler *c, Node_Member *m) {
     }
 }
 
-static_assert(COUNT_TOKENS == 95, "");
+static_assert(COUNT_TOKENS == 96, "");
 static Node_Fn *check_assignment_lhs_for_arithmetics(Compiler *c, Node_Binary *binary, Node *n) {
     const Token_Kind op = binary->node.token.kind;
     if (op != TOKEN_SET && n->kind == NODE_INDEX) {
@@ -127,7 +127,7 @@ static void check_assignment(Compiler *c, Node_Binary *binary) {
 
 void check_expr_atom(Compiler *c, Node_Atom *atom, Ref_Kind ref, bool *is_ref_valid) {
     Node *n = (Node *) atom;
-    static_assert(COUNT_TOKENS == 95, "");
+    static_assert(COUNT_TOKENS == 96, "");
     switch (n->token.kind) {
     case TOKEN_INT:
         n->type = (Type) {.kind = TYPE_INT};
@@ -326,7 +326,7 @@ static void error_type_is_not_hashable(Compiler *c, Node *n, const Type *type, M
     exit(c, 1);
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 static void check_that_type_is_hashable(Compiler *c, Node *n, const Type *type, Map_Operator_Hook moh) {
     if (type->is_meta) {
         error_type_is_not_hashable(c, n, type, moh);
@@ -416,6 +416,10 @@ static void check_that_type_is_hashable(Compiler *c, Node *n, const Type *type, 
         check_that_type_is_hashable(c, n, type->spec.slice.element, moh);
         break;
 
+    case TYPE_VECTOR:
+        check_that_type_is_hashable(c, n, type->spec.vector.element, moh);
+        break;
+
     default:
         break;
     }
@@ -423,7 +427,7 @@ static void check_that_type_is_hashable(Compiler *c, Node *n, const Type *type, 
 
 void check_expr_unary(Compiler *c, Node_Unary *unary, bool *is_ref_valid) {
     Node *n = (Node *) unary;
-    static_assert(COUNT_TOKENS == 95, "");
+    static_assert(COUNT_TOKENS == 96, "");
     switch (n->token.kind) {
     case TOKEN_SUB:
         check_expr(c, unary->value, REF_NONE);
@@ -532,9 +536,20 @@ static bool check_expr_binary_equality(Compiler *c, Node_Binary *binary, Node *l
     return false;
 }
 
+static Type comparison_result_type(Node *child) {
+    if (!type_is_vector(child->type)) {
+        return (Type) {.kind = TYPE_BOOL};
+    }
+
+    const Type  type_bool = {.kind = TYPE_BOOL};
+    Type_Vector spec = child->type.spec.vector;
+    spec.element = arena_clone(&default_arena, &type_bool, sizeof(type_bool));
+    return (Type) {.kind = TYPE_VECTOR, .spec.vector = spec};
+}
+
 void check_expr_binary(Compiler *c, Node_Binary *binary, bool check_children) {
     Node *n = (Node *) binary;
-    static_assert(COUNT_TOKENS == 95, "");
+    static_assert(COUNT_TOKENS == 96, "");
     switch (n->token.kind) {
     case TOKEN_ADD:
     case TOKEN_SUB:
@@ -640,7 +655,8 @@ void check_expr_binary(Compiler *c, Node_Binary *binary, bool check_children) {
                 exit(c, 1);
             }
         }
-        n->type = (Type) {.kind = TYPE_BOOL};
+
+        n->type = comparison_result_type(binary->lhs);
         break;
 
     case TOKEN_EQ:
@@ -662,7 +678,8 @@ void check_expr_binary(Compiler *c, Node_Binary *binary, bool check_children) {
                     c, token_kind_to_operator_method_name(n->token.kind), binary->lhs, n, n->module);
             }
         }
-        n->type = (Type) {.kind = TYPE_BOOL};
+
+        n->type = comparison_result_type(binary->lhs);
         break;
 
     case TOKEN_SET:
@@ -1515,7 +1532,11 @@ void check_expr_compound(Compiler *c, Node_Compound *compound) {
     Node *n = (Node *) compound;
     if (!type_kind_eq(n->type, TYPE_UNKNOWN_COMPOUND)) {
         compound->is_not_compound =
-            (n->type.ref || (n->type.kind != TYPE_STRUCT && n->type.kind != TYPE_ARRAY && n->type.kind != TYPE_SLICE));
+            (n->type.ref ||                  //
+             (n->type.kind != TYPE_STRUCT && //
+              n->type.kind != TYPE_ARRAY &&  //
+              n->type.kind != TYPE_SLICE &&  //
+              n->type.kind != TYPE_VECTOR));
     }
 
     // For C union literal
@@ -1530,8 +1551,17 @@ void check_expr_compound(Compiler *c, Node_Compound *compound) {
         struct_spec = n->type.spec.structt;
     }
 
-    size_t array_count = 0;
     size_t ordered_iota = 0;
+    size_t inferred_count = 0;
+
+    bool infer_vector_count = false;
+    if (compound->lhs && compound->lhs->kind == NODE_INDEXABLE) {
+        Node_Indexable *indexable = (Node_Indexable *) compound->lhs;
+        if (indexable->is_vector && indexable->infer_count) {
+            infer_vector_count = true;
+            n->type.spec.vector.count = UINT32_MAX;
+        }
+    }
 
     const size_t designated_initializers_count_save = c->designated_initializers.count;
     for (Node *iter = compound->children.head; iter; iter = iter->next) {
@@ -1584,7 +1614,7 @@ void check_expr_compound(Compiler *c, Node_Compound *compound) {
                 if (!ok) {
                     error_undefined_in(c, &it_field_name->node.token, &n->type, "field");
                 }
-            } else if (n->type.kind == TYPE_ARRAY || n->type.kind == TYPE_SLICE) {
+            } else if (n->type.kind == TYPE_ARRAY || n->type.kind == TYPE_SLICE || n->type.kind == TYPE_VECTOR) {
                 check_expr(c, it_binary->lhs, REF_NONE);
                 type_assert_numeric(c, it_binary->lhs, false, false);
 
@@ -1603,6 +1633,18 @@ void check_expr_compound(Compiler *c, Node_Compound *compound) {
                     exit(c, 1);
                 }
 
+                if (n->type.kind == TYPE_VECTOR &&
+                    int128_ge(value.as.integer, int128_from_u64(n->type.spec.vector.count), true)) //
+                {
+                    error_node(
+                        EK_ERROR,
+                        it_binary->lhs,
+                        "Index %s is out of bounds in vector of length %zu",
+                        int128_to_cstr(value.as.integer),
+                        n->type.spec.vector.count);
+                    exit(c, 1);
+                }
+
                 it->token.as.integer = i64_from_int128(c, it_binary->lhs, value.as.integer, true, "index");
             } else if (n->type.kind == TYPE_UNKNOWN_COMPOUND) {
                 // Nothing
@@ -1610,7 +1652,12 @@ void check_expr_compound(Compiler *c, Node_Compound *compound) {
                 unreachable();
             }
 
-            if (c_union_spec || struct_spec || n->type.kind == TYPE_ARRAY || n->type.kind == TYPE_SLICE) {
+            if (c_union_spec ||               //
+                struct_spec ||                //
+                n->type.kind == TYPE_ARRAY || //
+                n->type.kind == TYPE_SLICE || //
+                n->type.kind == TYPE_VECTOR)  //
+            {
                 for (size_t i = designated_initializers_count_save; i < c->designated_initializers.count; i++) {
                     const size_t it_index = it->token.as.integer;
 
@@ -1622,7 +1669,9 @@ void check_expr_compound(Compiler *c, Node_Compound *compound) {
                                 it,
                                 "Multiple initializers passed for field '" SV_Fmt "'",
                                 SV_Arg(struct_spec->fields[it_index].name));
-                        } else if (n->type.kind == TYPE_ARRAY || n->type.kind == TYPE_SLICE) {
+                        } else if (
+                            n->type.kind == TYPE_ARRAY || n->type.kind == TYPE_SLICE || n->type.kind == TYPE_VECTOR) //
+                        {
                             error_node(EK_ERROR, it, "Multiple initializers passed for index %zu", it_index);
                         } else {
                             unreachable();
@@ -1660,6 +1709,16 @@ void check_expr_compound(Compiler *c, Node_Compound *compound) {
                         n->type.spec.array.count);
                     exit(c, 1);
                 }
+            } else if (n->type.kind == TYPE_VECTOR) {
+                if (it_iota >= n->type.spec.vector.count) {
+                    error_node(
+                        EK_ERROR,
+                        it,
+                        "Index %zu is out of bounds in vector of length %zu",
+                        it_iota,
+                        n->type.spec.array.count);
+                    exit(c, 1);
+                }
             } else if (n->type.kind == TYPE_SLICE) {
                 // Pass
             } else if (n->type.kind == TYPE_UNKNOWN_COMPOUND) {
@@ -1680,7 +1739,12 @@ void check_expr_compound(Compiler *c, Node_Compound *compound) {
             it_type = n->type.spec.array.element;
         } else if (n->type.kind == TYPE_SLICE) {
             it_type = n->type.spec.slice.element;
-            array_count = max(array_count, it_iota + 1);
+            inferred_count = max(inferred_count, it_iota + 1);
+        } else if (n->type.kind == TYPE_VECTOR) {
+            it_type = n->type.spec.vector.element;
+            if (infer_vector_count) {
+                inferred_count = max(inferred_count, it_iota + 1);
+            }
         } else if (n->type.kind == TYPE_UNKNOWN_COMPOUND) {
             // Pass
         } else {
@@ -1698,19 +1762,23 @@ void check_expr_compound(Compiler *c, Node_Compound *compound) {
     c->designated_initializers.count = designated_initializers_count_save;
 
     compound->are_children_checked = true;
-    if (compound->lhs && compound->lhs->kind == NODE_INDEXABLE &&
-        ((Node_Indexable *) compound->lhs)->infer_array_count) //
+    if (compound->lhs && compound->lhs->kind == NODE_INDEXABLE && ((Node_Indexable *) compound->lhs)->infer_count) //
     {
-        assert(n->type.kind == TYPE_SLICE);
-        Type *element = n->type.spec.slice.element;
-        n->type.spec.array.element = element;
-        n->type.spec.array.count = array_count;
-        n->type.kind = TYPE_ARRAY;
-        compound->lhs->type = n->type;
+        if (n->type.kind == TYPE_SLICE) {
+            Type *element = n->type.spec.slice.element;
+            n->type.spec.array.element = element;
+            n->type.spec.array.count = inferred_count;
+            n->type.kind = TYPE_ARRAY;
+            compound->lhs->type = n->type;
+        } else if (n->type.kind == TYPE_VECTOR) {
+            n->type.spec.vector.count = inferred_count;
+        } else {
+            unreachable();
+        }
     }
 
     if (n->type.kind == TYPE_SLICE) {
-        compound->slice_literal_array_count = array_count;
+        compound->slice_literal_array_count = inferred_count;
     }
 }
 
@@ -2090,10 +2158,10 @@ void check_expr_call(Compiler *c, Node_Call *call) {
                             // ptr -> s64/u64
                             ok = type_kind_eq(*to_type, TYPE_S64) || type_kind_eq(*to_type, TYPE_U64) ||
                                  type_kind_eq(*to_type, TYPE_INT);
-                        } else if (!type_is_float(*from_type) && type_is_float(*to_type)) {
+                        } else if (!type_is_float(*from_type, false) && type_is_float(*to_type, false)) {
                             // integer -> float
                             ok = type_is_integer(*from_type);
-                        } else if (type_is_float(*from_type) && !type_is_float(*to_type)) {
+                        } else if (type_is_float(*from_type, false) && !type_is_float(*to_type, false)) {
                             // float -> integer
                             ok = type_is_integer(*to_type);
                             if (ok && type_kind_eq(*from_type, TYPE_FLOAT)) {
@@ -2102,7 +2170,7 @@ void check_expr_call(Compiler *c, Node_Call *call) {
                                 // This is guaranted to be a constant expression, since we are casting from 'float'
                                 eval_const_expr(c, n, false, true);
                             }
-                        } else if (type_kind_eq(*from_type, TYPE_FLOAT) && type_is_float(*to_type)) {
+                        } else if (type_kind_eq(*from_type, TYPE_FLOAT) && type_is_float(*to_type, false)) {
                             // untyped float -> float
                             ok = try_auto_cast_untyped(c, from, n->type);
                             same = true;
@@ -2305,13 +2373,13 @@ void check_expr_index(Compiler *c, Node_Index *index, Ref_Kind ref, bool *is_ref
 
 void check_expr_indexable(Compiler *c, Node_Indexable *indexable, Ref_Kind ref, bool *is_ref_valid) {
     Node *n = (Node *) indexable;
-    if (indexable->infer_array_count && !indexable->is_compound_constructed) {
+    if (indexable->infer_count && !indexable->is_compound_constructed) {
         error_node(EK_ERROR, n, "The '[?]T' construct must be part of a compound literal");
         exit(c, 1);
     }
 
     bool   has_count = true;
-    size_t array_count = 0;
+    size_t count = 0;
     if (indexable->count) {
         check_expr(c, indexable->count, REF_NONE);
 
@@ -2330,8 +2398,27 @@ void check_expr_indexable(Compiler *c, Node_Indexable *indexable, Ref_Kind ref, 
 
         if (has_count) {
             if (count_value.kind == CONST_VALUE_INT) {
-                check_int_limit_ex(c, indexable->count, count_value.as.integer, true, "array capacity");
-                array_count = count_value.as.integer.low;
+                if (indexable->is_vector) {
+                    if (int128_lt(count_value.as.integer, INT128_FROM_U64(1), true) ||        //
+                        int128_gt(count_value.as.integer, INT128_FROM_U64(UINT32_MAX), true)) //
+                    {
+                        error_node(
+                            EK_ERROR,
+                            indexable->count,
+                            "Number '%s' is invalid for vector capacity, which must be in range [1, %u]",
+                            int128_to_cstr(count_value.as.integer),
+                            UINT32_MAX);
+                        exit(c, 1);
+                    }
+                } else {
+                    check_int_limit_ex(
+                        c,
+                        indexable->count,
+                        count_value.as.integer,
+                        true,
+                        indexable->is_vector ? "vector capacity" : "array capacity");
+                }
+                count = count_value.as.integer.low;
             } else {
                 assert(count_value.kind == CONST_VALUE_POLYMORPH);
             }
@@ -2344,10 +2431,35 @@ void check_expr_indexable(Compiler *c, Node_Indexable *indexable, Ref_Kind ref, 
 
     Type *element_type = &indexable->element->type;
     element_type->is_meta = false;
-    if (indexable->count) {
+    if (indexable->is_vector) {
+        if (!type_is_numeric(*element_type) &&         //
+            !type_is_pointer(*element_type) &&         //
+            !type_kind_eq(*element_type, TYPE_BOOL) && //
+            !type_kind_eq(*element_type, TYPE_FN))     //
+        {
+            error_node(
+                EK_ERROR,
+                indexable->element,
+                "Vector can be of integer or float or pointer, got %s",
+                type_to_cstr(*element_type));
+            exit(c, 1);
+        }
+
+        Type_Vector spec = {0};
+        spec.element = element_type;
+        spec.count = count;
+
+        if (!has_count) {
+            assert(indexable->count->kind == NODE_POLYMORPH);
+            spec.count_polymorph = (Node_Polymorph *) indexable->count;
+            spec.count_polymorph->is_type = false;
+        }
+
+        n->type = (Type) {.kind = TYPE_VECTOR, .is_meta = true, .spec.vector = spec};
+    } else if (indexable->count) {
         Type_Array spec = {0};
         spec.element = element_type;
-        spec.count = array_count;
+        spec.count = count;
         if (!has_count) {
             assert(indexable->count->kind == NODE_POLYMORPH);
             spec.count_polymorph = (Node_Polymorph *) indexable->count;

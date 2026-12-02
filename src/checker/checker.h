@@ -20,6 +20,7 @@ i64         i64_from_int128(Compiler *c, Node *n, Int128 x, bool min_zero, const
 
 bool type_is_trait(Type type);
 bool type_is_union(Type type, bool is_raw);
+bool type_is_vector(Type type);
 bool type_eq_without_distinct(Type a, Type b);
 
 bool is_atom_true(Node *n);
@@ -209,17 +210,17 @@ typedef enum {
 void pretty_print_oms(SV name, OMS oms, const Type *receiver, bool partial_comparison_acceptable);
 
 Node_Fn *get_method(Compiler *c, Method_Spec spec, Module *module);
-Node_Fn *get_operator_overload(Compiler *c, SV operator, Node * receiver, Node *op, Module *module);
+Node_Fn *get_operator_overload(Compiler *c, SV op, Node *receiver, Node *expr, Module *module);
 Node_Fn *get_operator_overload_ex(
     Compiler *c,
-    SV operator,
-    Type    receiver,
-    Node   *op,
-    Module *module,
-    bool    monomorphize_if_needed,
-    bool    partial_comparison_acceptable,
-    Node   *n,
-    i64     group_index);
+    SV        op,
+    Type      receiver,
+    Node     *expr,
+    Module   *module,
+    bool      monomorphize_if_needed,
+    bool      partial_comparison_acceptable,
+    Node     *n,
+    i64       group_index);
 
 void check_signature_of_arithmetic_operator(Compiler *c, Node_Fn *fn, const Type_Fn *fn_spec);
 void check_signature_of_binary_comparison_operator(Compiler *c, Node_Fn *fn, const Type_Fn *fn_spec);

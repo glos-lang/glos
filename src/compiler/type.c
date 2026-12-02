@@ -1,7 +1,7 @@
 #include "../dwarf.h"
 #include "compiler.h"
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 LLVMTypeRef compile_type(Compiler *c, Type *type) {
     if (!type) {
         return NULL;
@@ -157,6 +157,10 @@ LLVMTypeRef compile_type(Compiler *c, Type *type) {
         type->llvm = c->llvm_slice_type;
         break;
 
+    case TYPE_VECTOR:
+        type->llvm = LLVMVectorType(compile_type(c, type->spec.vector.element), type->spec.vector.count);
+        break;
+
     case TYPE_POLYMORPH:
         unreachable();
 
@@ -277,7 +281,7 @@ get_debug_for_builtin_compound_type(Compiler *c, SV name, Builtin_Compound_Type_
     return typedef_metadata;
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
     assert(!type->is_meta);
     if (type->ref) {
@@ -753,6 +757,22 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
         LLVMMetadataRef metadata = get_debug_for_builtin_compound_type(c, name, fields, len(fields));
         arena_reset(&temp_arena, checkpoint);
         return metadata;
+    }
+
+    case TYPE_VECTOR: {
+        compile_type(c, type);
+
+        LLVMMetadataRef subscripts[] = {
+            LLVMDIBuilderGetOrCreateSubrange(c->llvm_debug_builder, 0, type->spec.vector.count),
+        };
+
+        return LLVMDIBuilderCreateArrayType(
+            c->llvm_debug_builder,
+            compile_sizeof(c, type) * 8,
+            0,
+            get_debug_for_type(c, type->spec.vector.element),
+            subscripts,
+            len(subscripts));
     }
 
     case TYPE_ERROR:

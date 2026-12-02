@@ -37,7 +37,7 @@ static void compile_type_info_init(Compiler *c, Type_Info_Compiler *tic, Type *t
 
     SV name = {0};
     {
-        static_assert(COUNT_TYPES == 32, "");
+        static_assert(COUNT_TYPES == 33, "");
         Node_Atom *defined_as = NULL;
         if (type->distinct) {
             defined_as = type->distinct;
@@ -104,7 +104,7 @@ static void compile_type_info_fn(Compiler *c, Type_Info_Compiler *tic, bool skip
 
 static LLVMValueRef compile_type_info_finalize(Compiler *c, Type_Info_Compiler *tic);
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 static void compile_type_info_variant(Compiler *c, Type_Info_Compiler *tic) {
     if (tic->done) {
         return;
@@ -330,6 +330,18 @@ static void compile_type_info_variant(Compiler *c, Type_Info_Compiler *tic) {
             tic->tiv_fields[tic->tiv_fields_iota++] = create_const_struct_from_single_value_if_not_already(
                 c, compile_type_info(c, tic->type->spec.slice.element));
             break;
+
+        case TYPE_VECTOR: {
+            LLVMValueRef vector_fields[2] = {0};
+            size_t       vector_fields_iota = 0;
+
+            vector_fields[vector_fields_iota++] = compile_type_info(c, tic->type->spec.vector.element);
+            vector_fields[vector_fields_iota++] =
+                LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), tic->type->spec.vector.count, true);
+
+            tic->tiv_fields[tic->tiv_fields_iota++] =
+                LLVMConstStructInContext(c->llvm_context, vector_fields, vector_fields_iota, false);
+        } break;
 
         default:
             unreachable();

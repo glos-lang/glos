@@ -31,6 +31,10 @@ bool type_is_union(Type type, bool is_raw) {
     return !type.ref && type_kind_eq(type, TYPE_UNION) && type.spec.unionn->definition->is_c_union == is_raw;
 }
 
+bool type_is_vector(Type type) {
+    return !type.ref && type_kind_eq(type, TYPE_VECTOR);
+}
+
 bool type_eq_without_distinct(Type a, Type b) {
     a.distinct = NULL;
     b.distinct = NULL;
@@ -177,7 +181,7 @@ void maybe_show_note_about_underlying_types_being_equal_and_suggest_an_explicit_
     }
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 Int_Limit get_int_limit(Type type) {
     const Type_Kind type_kind = type_kind_eq(type, TYPE_ENUM) ? type.spec.enumm.underlying : type.kind;
     if (type_is_signed(type)) {
@@ -227,7 +231,7 @@ void check_int_limit(Compiler *c, Node *n, Int128 value) {
 }
 
 bool get_builtin_type_kind(SV name, Type_Kind *kind) {
-    static_assert(COUNT_TYPES == 32, "");
+    static_assert(COUNT_TYPES == 33, "");
     static const char *names[COUNT_TYPES] = {
         [TYPE_BOOL] = "bool",
         [TYPE_RUNE] = "rune",
@@ -398,7 +402,7 @@ static_assert(COUNT_NODES == 35, "");
 void cast_untyped(Compiler *c, Node *n, Type expected) {
     switch (n->kind) {
     case NODE_ATOM: {
-        static_assert(COUNT_TOKENS == 95, "");
+        static_assert(COUNT_TOKENS == 96, "");
         switch (n->token.kind) {
         case TOKEN_INT:
             n->type = expected;
@@ -570,7 +574,7 @@ bool try_auto_cast_untyped(Compiler *c, Node *n, Type expected) {
         return true;
     }
 
-    if (type_kind_eq(n->type, TYPE_FLOAT) && type_is_float(expected)) {
+    if (type_kind_eq(n->type, TYPE_FLOAT) && type_is_float(expected, false)) {
         if (!type_kind_eq(expected, TYPE_FLOAT)) {
             cast_untyped(c, n, expected);
         }

@@ -153,7 +153,7 @@ Type type_assert_numeric_grouped(
         goto fail;
     }
 
-    if (type_is_float(actual)) {
+    if (type_is_float(actual, true)) {
         if (floats_allowed) {
             return actual;
         }
@@ -241,7 +241,7 @@ void type_assert_type_or_Type(Compiler *c, const Node *n) {
     exit(c, 1);
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 static void register_formatter_for_monomorphized_type_in_rtti(Compiler *c, Node *n, const Type *type) {
     assert(!type->is_meta);
     if (!c->type_info_cache.hasheq) {
@@ -321,6 +321,10 @@ static void register_formatter_for_monomorphized_type_in_rtti(Compiler *c, Node 
 
     case TYPE_SLICE:
         register_formatter_for_monomorphized_type_in_rtti(c, n, type->spec.slice.element);
+        break;
+
+    case TYPE_VECTOR:
+        register_formatter_for_monomorphized_type_in_rtti(c, n, type->spec.vector.element);
         break;
 
     default:

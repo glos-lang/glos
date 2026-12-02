@@ -92,7 +92,7 @@ Const_Value const_value_of_var(Node_Atom *var) {
 Const_Value eval_const_expr_atom(Compiler *c, Node_Atom *atom, bool ref, bool casting_untyped) {
     Node *n = (Node *) atom;
 
-    static_assert(COUNT_TOKENS == 95, "");
+    static_assert(COUNT_TOKENS == 96, "");
     switch (n->token.kind) {
     case TOKEN_INT:
     case TOKEN_BOOL:
@@ -200,12 +200,16 @@ Const_Value eval_const_expr_unary(Compiler *c, Node_Unary *unary, bool casting_u
 
     Const_Value value = {0};
 
-    static_assert(COUNT_TOKENS == 95, "");
+    static_assert(COUNT_TOKENS == 96, "");
     switch (n->token.kind) {
     case TOKEN_SUB:
         value = eval_const_expr(c, unary->value, false, casting_untyped);
         unwrap_const_value_polymorph(&value);
-        if (type_is_float(n->type)) {
+        if (type_kind_eq(n->type, TYPE_VECTOR)) {
+            todo(); // @vector
+        }
+
+        if (type_is_float(n->type, false)) {
             value.as.real = -value.as.real;
             return value;
         } else {
@@ -341,12 +345,16 @@ Const_Value eval_const_expr_binary(Compiler *c, Node_Binary *binary, bool castin
 
     // Arithmetic operations
     {
+        if (type_kind_eq(n->type, TYPE_VECTOR)) {
+            todo(); // @vector
+        }
+
         typedef struct {
             Int128 (*i)(Int128 lhs, Int128 rhs, bool is_signed);
             double (*f)(double lhs, double rhs);
         } Op;
 
-        static_assert(COUNT_TOKENS == 95, "");
+        static_assert(COUNT_TOKENS == 96, "");
         static const Op ops[COUNT_TOKENS] = {
             [TOKEN_ADD] = {.i = int128_add, .f = my_fadd},
             [TOKEN_SUB] = {.i = int128_sub, .f = my_fsub},
@@ -362,7 +370,7 @@ Const_Value eval_const_expr_binary(Compiler *c, Node_Binary *binary, bool castin
         };
 
         const Op op = ops[n->token.kind];
-        if (type_is_float(binary->lhs->type) && op.f) {
+        if (type_is_float(binary->lhs->type, false) && op.f) {
             lhs = eval_const_expr(c, binary->lhs, false, casting_untyped);
             rhs = eval_const_expr(c, binary->rhs, false, casting_untyped);
             unwrap_const_value_polymorph(&lhs);
@@ -385,12 +393,16 @@ Const_Value eval_const_expr_binary(Compiler *c, Node_Binary *binary, bool castin
 
     // Arithmetic comparisons
     {
+        if (type_kind_eq(n->type, TYPE_VECTOR)) {
+            todo(); // @vector
+        }
+
         typedef struct {
             bool (*i)(Int128 lhs, Int128 rhs, bool is_signed);
             bool (*f)(double lhs, double rhs);
         } Op;
 
-        static_assert(COUNT_TOKENS == 95, "");
+        static_assert(COUNT_TOKENS == 96, "");
         static const Op ops[COUNT_TOKENS] = {
             [TOKEN_GT] = {.i = int128_gt, .f = my_fgt},
             [TOKEN_GE] = {.i = int128_ge, .f = my_fge},
@@ -399,7 +411,7 @@ Const_Value eval_const_expr_binary(Compiler *c, Node_Binary *binary, bool castin
         };
 
         const Op op = ops[n->token.kind];
-        if (type_is_float(binary->lhs->type) && op.f) {
+        if (type_is_float(binary->lhs->type, false) && op.f) {
             lhs = eval_const_expr(c, binary->lhs, false, casting_untyped);
             rhs = eval_const_expr(c, binary->rhs, false, casting_untyped);
             unwrap_const_value_polymorph(&lhs);
@@ -416,7 +428,7 @@ Const_Value eval_const_expr_binary(Compiler *c, Node_Binary *binary, bool castin
         }
     }
 
-    static_assert(COUNT_TOKENS == 95, "");
+    static_assert(COUNT_TOKENS == 96, "");
     switch (n->token.kind) {
     case TOKEN_LOR:
         lhs = eval_const_expr(c, binary->lhs, false, casting_untyped);
@@ -748,13 +760,13 @@ Const_Value eval_const_expr_call(Compiler *c, Node_Call *call, bool casting_unty
         return value;
 
     case TYPE_CAST_NORMAL:
-        if (type_is_float(n->type) && !type_is_float(from->type)) {
+        if (type_is_float(n->type, false) && !type_is_float(from->type, false)) {
             // !Float -> Float
             assert(value.kind == CONST_VALUE_INT);
             return const_value_float(int128_to_double(value.as.integer));
         }
 
-        if (!type_is_float(n->type) && type_is_float(from->type)) {
+        if (!type_is_float(n->type, false) && type_is_float(from->type, false)) {
             // Float -> !Float
             assert(value.kind == CONST_VALUE_FLOAT);
             if (isinf(value.as.real)) {

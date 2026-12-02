@@ -1,6 +1,6 @@
 #include "compiler.h"
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 bool type_is_compound(Type type) {
     if (type.ref) {
         return false;
@@ -14,6 +14,7 @@ bool type_is_compound(Type type) {
     case TYPE_DYNAMIC_ARRAY:
     case TYPE_MAP:
     case TYPE_SLICE:
+    case TYPE_VECTOR:
     case TYPE_STRING:
     case TYPE_GROUP:
         return true;

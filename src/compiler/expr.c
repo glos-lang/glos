@@ -599,7 +599,7 @@ void compile_optional_arguments(Compiler *c, Typed_LLVM_Value *args, const Type_
 
 LLVMValueRef compile_expr_atom(Compiler *c, Node_Atom *atom, bool ref) {
     Node *n = (Node *) atom;
-    static_assert(COUNT_TOKENS == 95, "");
+    static_assert(COUNT_TOKENS == 96, "");
     switch (n->token.kind) {
     case TOKEN_INT:
     case TOKEN_BOOL:
@@ -731,7 +731,7 @@ LLVMValueRef compile_expr_unary(Compiler *c, Node_Unary *unary, bool ref) {
     Node *n = (Node *) unary;
 
     LLVMValueRef value = NULL;
-    static_assert(COUNT_TOKENS == 95, "");
+    static_assert(COUNT_TOKENS == 96, "");
     switch (n->token.kind) {
     case TOKEN_SUB:
         value = compile_expr(c, unary->value, false);
@@ -761,7 +761,7 @@ LLVMValueRef compile_expr_unary(Compiler *c, Node_Unary *unary, bool ref) {
             return result;
         }
 
-        if (type_is_float(n->type)) {
+        if (type_is_float(n->type, true)) {
             return LLVMBuildFNeg(c->llvm_builder, value, "");
         } else {
             return LLVMBuildNeg(c->llvm_builder, value, "");
@@ -895,7 +895,7 @@ static void compile_map_hash_slice(
     compile_map_hash_bytes(c, pos, hasher, get_load_ptr(count), LLVMConstInt(i64, 8, true));
 
     // Integeral slices
-    if ((type_is_scalar(*element_type) && !type_is_float(*element_type)) || element_type->kind == TYPE_ERROR) {
+    if ((type_is_scalar(*element_type) && !type_is_float(*element_type, false)) || element_type->kind == TYPE_ERROR) {
         if (!c->map_operators.hasheq) {
             c->map_operators.hasheq = ht_hasheq_type;
         }
@@ -937,7 +937,7 @@ static void compile_map_hash_slice(
     LLVMPositionBuilderAtEnd(c->llvm_builder, after);
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 static void compile_map_hash(Compiler *c, Pos pos, LLVMValueRef hasher, Type *value_type, LLVMValueRef value_ptr) {
     if (value_type->ref) {
         compile_map_hash_bytes(
@@ -1048,6 +1048,19 @@ static void compile_map_hash(Compiler *c, Pos pos, LLVMValueRef hasher, Type *va
         compile_map_hash_slice(c, pos, hasher, value_type->spec.slice.element, data, count);
     } break;
 
+    case TYPE_VECTOR: {
+        LLVMTypeRef  i64 = LLVMInt64TypeInContext(c->llvm_context);
+        LLVMValueRef count = compile_alloca(c, i64);
+        LLVMBuildStore(c->llvm_builder, LLVMConstInt(i64, value_type->spec.vector.count, true), count);
+        compile_map_hash_slice(
+            c,
+            pos,
+            hasher,
+            value_type->spec.vector.element,
+            value_ptr,
+            LLVMBuildLoad2(c->llvm_builder, i64, count, ""));
+    } break;
+
     case TYPE_STRING: {
         Typed_LLVM_Value fn = compile_fn_to_typed_llvm_value(c, c->hash__Hasher__bytes);
         assert(fn.type->kind == TYPE_FN);
@@ -1152,7 +1165,7 @@ static void mec_check_slice(
         mec->skip_next_short_circuit = true;
     }
 
-    if ((type_is_scalar(*element_type) && !type_is_float(*element_type)) || element_type->kind == TYPE_ERROR) {
+    if ((type_is_scalar(*element_type) && !type_is_float(*element_type, false)) || element_type->kind == TYPE_ERROR) {
         if (!c->map_operators.hasheq) {
             c->map_operators.hasheq = ht_hasheq_type;
         }
@@ -1210,7 +1223,7 @@ static void mec_check_slice(
     LLVMPositionBuilderAtEnd(c->llvm_builder, after);
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 static void
 compile_map_equal(Compiler *c, Map_Equal_Compiler *mec, LLVMValueRef lhs_ptr, LLVMValueRef rhs_ptr, Type *type) //
 {
@@ -1328,6 +1341,10 @@ compile_map_equal(Compiler *c, Map_Equal_Compiler *mec, LLVMValueRef lhs_ptr, LL
         mec_check_slice(c, mec, type->spec.slice.element, lhs_ptr, rhs_ptr, -1);
         break;
 
+    case TYPE_VECTOR:
+        mec_check_slice(c, mec, type->spec.vector.element, lhs_ptr, rhs_ptr, type->spec.vector.count);
+        break;
+
     case TYPE_STRING: {
         Type element_type = {.kind = TYPE_U8};
         mec_check_slice(c, mec, &element_type, lhs_ptr, rhs_ptr, -1);
@@ -1384,7 +1401,7 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
             LLVMValueRef (*f)(LLVMBuilderRef, LLVMValueRef, LLVMValueRef, const char *);
         } Op;
 
-        static_assert(COUNT_TOKENS == 95, "");
+        static_assert(COUNT_TOKENS == 96, "");
         static const Op ops[COUNT_TOKENS] = {
             [TOKEN_ADD] = {.i = LLVMBuildAdd, .f = LLVMBuildFAdd},
             [TOKEN_SUB] = {.i = LLVMBuildSub, .f = LLVMBuildFSub},
@@ -1400,7 +1417,7 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
         };
 
         const Op op = ops[n->token.kind];
-        if (type_is_float(binary->lhs->type) && op.f) {
+        if (type_is_float(binary->lhs->type, true) && op.f) {
             LLVMValueRef lhs = compile_expr(c, binary->lhs, false);
             LLVMValueRef rhs = compile_expr(c, binary->rhs, false);
             return op.f(c->llvm_builder, lhs, rhs, "");
@@ -1441,7 +1458,7 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
             LLVMRealPredicate f;
         } Op;
 
-        static_assert(COUNT_TOKENS == 95, "");
+        static_assert(COUNT_TOKENS == 96, "");
         static const Op ops[COUNT_TOKENS] = {
             [TOKEN_GT] = {.i = LLVMIntSGT, .u = LLVMIntUGT, .f = LLVMRealOGT},
             [TOKEN_GE] = {.i = LLVMIntSGE, .u = LLVMIntUGE, .f = LLVMRealOGE},
@@ -1453,10 +1470,17 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
         };
 
         const Op op = ops[n->token.kind];
-        if (type_is_float(binary->lhs->type) && op.f) {
+        if (type_is_float(binary->lhs->type, true) && op.f) {
             LLVMValueRef lhs = compile_expr(c, binary->lhs, false);
             LLVMValueRef rhs = compile_expr(c, binary->rhs, false);
-            return LLVMBuildFCmp(c->llvm_builder, op.f, lhs, rhs, "");
+            LLVMValueRef result = LLVMBuildFCmp(c->llvm_builder, op.f, lhs, rhs, "");
+            // if (type_is_vector(binary->lhs->type)) {
+            //     LLVMTypeRef  to_type = LLVMIntTypeInContext(c->llvm_context, binary->lhs->type.spec.vector.count);
+            //     LLVMValueRef to = LLVMBuildBitCast(c->llvm_builder, result, to_type, "");
+            //     LLVMValueRef ones = LLVMConstAllOnes(to_type);
+            //     return LLVMBuildICmp(c->llvm_builder, LLVMIntEQ, to, ones, "");
+            // }
+            return result;
         }
 
         if (op.i) {
@@ -1500,7 +1524,7 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
             LLVMValueRef (*f)(LLVMBuilderRef, LLVMValueRef, LLVMValueRef, const char *);
         } Op;
 
-        static_assert(COUNT_TOKENS == 95, "");
+        static_assert(COUNT_TOKENS == 96, "");
         static const Op ops[COUNT_TOKENS] = {
             [TOKEN_ADD_SET] = {.i = LLVMBuildAdd, .f = LLVMBuildFAdd},
             [TOKEN_SUB_SET] = {.i = LLVMBuildSub, .f = LLVMBuildFSub},
@@ -1576,7 +1600,7 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
                     LLVMValueRef result = NULL;
                     if (binary->overloads[i]) {
                         result = compile_binary_with_overloaded_operator(c, binary, i, lhs, rhs);
-                    } else if (type_is_float(*it)) {
+                    } else if (type_is_float(*it, true)) {
                         assert(op.f);
                         result = op.f(c->llvm_builder, lhs, rhs, "");
                     } else if (op.u && !type_is_signed(*it)) {
@@ -1594,7 +1618,7 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
                 LLVMValueRef result = NULL;
                 if (binary->overload) {
                     result = compile_binary_with_overloaded_operator(c, binary, 0, lhs, rhs);
-                } else if (type_is_float(binary->lhs->type)) {
+                } else if (type_is_float(binary->lhs->type, true)) {
                     assert(op.f);
                     result = op.f(c->llvm_builder, lhs, rhs, "");
                 } else if (op.u && !type_is_signed(binary->lhs->type)) {
@@ -1614,7 +1638,7 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
         }
     }
 
-    static_assert(COUNT_TOKENS == 95, "");
+    static_assert(COUNT_TOKENS == 96, "");
     switch (n->token.kind) {
     case TOKEN_SET: {
         const size_t group_values_count_save = c->group_values.count;
@@ -2043,7 +2067,14 @@ LLVMValueRef compile_expr_compound(Compiler *c, Node_Compound *compound, bool re
     }
 
     LLVMValueRef memory = compile_alloca(c, n_type.llvm);
-    LLVMBuildStore(c->llvm_builder, LLVMConstNull(n_type.llvm), memory);
+
+    const bool   is_bool_vector = type_eq(*n_type.spec.vector.element, (Type) {.kind = TYPE_BOOL});
+    LLVMValueRef bool_vector = NULL;
+    if (is_bool_vector) {
+        bool_vector = LLVMConstNull(n_type.llvm);
+    } else {
+        LLVMBuildStore(c->llvm_builder, LLVMConstNull(n_type.llvm), memory);
+    }
 
     size_t ordered_iota = 0;
     for (Node *iter = compound->children.head; iter; iter = iter->next) {
@@ -2066,12 +2097,33 @@ LLVMValueRef compile_expr_compound(Compiler *c, Node_Compound *compound, bool re
                 LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), it_iota, true),
             };
             ptr = LLVMBuildGEP2(c->llvm_builder, element_type, memory, indices, len(indices), "");
+        } else if (n_type.kind == TYPE_VECTOR) {
+            if (!is_bool_vector) {
+                LLVMTypeRef  element_type = n_type.spec.vector.element->llvm;
+                LLVMValueRef indices[] = {
+                    LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), it_iota, true),
+                };
+                ptr = LLVMBuildGEP2(c->llvm_builder, element_type, memory, indices, len(indices), "");
+            }
         } else {
             unreachable();
         }
 
         LLVMValueRef value = compile_expr(c, it, false);
-        LLVMBuildStore(c->llvm_builder, value, ptr);
+        if (is_bool_vector) {
+            bool_vector = LLVMBuildInsertElement(
+                c->llvm_builder,
+                bool_vector,
+                value,
+                LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), it_iota, true),
+                "");
+        } else {
+            LLVMBuildStore(c->llvm_builder, value, ptr);
+        }
+    }
+
+    if (is_bool_vector) {
+        LLVMBuildStore(c->llvm_builder, bool_vector, memory);
     }
 
     if (n->type.kind == TYPE_SLICE) {
@@ -2398,7 +2450,7 @@ LLVMValueRef compile_expr_index(Compiler *c, Node_Index *index, bool ref) {
     Type  element_type_buffer = {0};
     Type *element_type = &element_type_buffer;
 
-    static_assert(COUNT_TYPES == 32, "");
+    static_assert(COUNT_TYPES == 33, "");
     switch (index->lhs->type.kind) {
     case TYPE_ARRAY:
         element_type = index->lhs->type.spec.array.element;
@@ -2410,6 +2462,10 @@ LLVMValueRef compile_expr_index(Compiler *c, Node_Index *index, bool ref) {
 
     case TYPE_SLICE:
         element_type = index->lhs->type.spec.slice.element;
+        break;
+
+    case TYPE_VECTOR:
+        todo(); // @vector
         break;
 
     case TYPE_STRING:

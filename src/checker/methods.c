@@ -1,7 +1,7 @@
 #include "../error.h"
 #include "checker.h"
 
-static_assert(COUNT_TOKENS == 95, "");
+static_assert(COUNT_TOKENS == 96, "");
 SV token_kind_to_operator_method_name(Token_Kind kind) {
     switch (kind) {
     case TOKEN_ADD:
@@ -288,15 +288,15 @@ void pretty_print_oms(SV name, OMS oms, const Type *receiver, bool partial_compa
     ansi_reset(stderr);
 }
 
-Node_Fn *get_operator_overload(Compiler *c, SV operator, Node *receiver, Node *op, Module *module) {
-    return get_operator_overload_ex(c, operator, receiver->type, op, module, true, true, receiver, -1);
+Node_Fn *get_operator_overload(Compiler *c, SV op, Node *receiver, Node *expr, Module *module) {
+    return get_operator_overload_ex(c, op, receiver->type, expr, module, true, true, receiver, -1);
 }
 
 Node_Fn *get_operator_overload_ex(
     Compiler *c,
-    SV        operator,
+    SV        op,
     Type      receiver,
-    Node     *op,
+    Node     *expr,
     Module   *module,
     bool      monomorphize_if_needed,
     bool      partial_comparison_acceptable,
@@ -305,10 +305,10 @@ Node_Fn *get_operator_overload_ex(
 {
     unused(partial_comparison_acceptable);
     Method_Spec spec = {0};
-    if (get_method_spec(c, n, receiver, operator, &spec, NULL)) {
-        if (sv_eq(operator, OPERATOR_MUL) || sv_eq(operator, OPERATOR_DIV) || sv_eq(operator, OPERATOR_MOD)) {
+    if (get_method_spec(c, n, receiver, op, &spec, NULL)) {
+        if (sv_eq(op, OPERATOR_MUL) || sv_eq(op, OPERATOR_DIV) || sv_eq(op, OPERATOR_MOD)) {
             if (type_is_pointer(receiver)) {
-                error_node(EK_ERROR, n, "The operator '" SV_Fmt "' is not valid for pointers", SV_Arg(operator));
+                error_node(EK_ERROR, n, "The operator '" SV_Fmt "' is not valid for pointers", SV_Arg(op));
                 if (group_index == -1) {
                     afprintf(
                         stderr,
@@ -333,10 +333,10 @@ Node_Fn *get_operator_overload_ex(
         if (method) {
             if (method->polymorphs.count && monomorphize_if_needed) {
                 Call_Checker cc = {0};
-                cc.expr = op;
-                cc.fn_source = op;
+                cc.expr = expr;
+                cc.fn_source = expr;
                 cc.fn = (Node *) method;
-                cc.end = op->token;
+                cc.end = expr->token;
 
                 cc.is_method = true;
                 cc.receiver = n;
@@ -367,7 +367,7 @@ Node_Fn *get_operator_overload_ex(
     }
 
     check_that_type_is_known(c, n);
-    error_node_begin(EK_ERROR, op);
+    error_node_begin(EK_ERROR, expr);
 
     OMS oms = 0;
     if (sv_eq(spec.name, OPERATOR_ADD)) {

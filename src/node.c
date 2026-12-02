@@ -94,7 +94,7 @@ static void sb_push_polymorphs(SB *sb, Polymorphs ps) {
     sb_push(sb, ')');
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 void sb_push_type(SB *sb, Type type) {
     assert(!type.is_meta);
     if (type.distinct) {
@@ -328,13 +328,13 @@ void sb_push_type(SB *sb, Type type) {
 
     case TYPE_ARRAY: {
         const Type_Array array = type.spec.array;
-        sb_sprintf(sb, "[");
+        sb_push(sb, '[');
         if (array.count_polymorph) {
             sb_push_type(sb, type_without_meta(array.count_polymorph->node.type));
         } else {
             sb_sprintf(sb, "%zu", array.count);
         }
-        sb_sprintf(sb, "]");
+        sb_push(sb, ']');
         sb_push_type(sb, *array.element);
     } break;
 
@@ -354,6 +354,18 @@ void sb_push_type(SB *sb, Type type) {
         sb_push_cstr(sb, "[]");
         sb_push_type(sb, *type.spec.slice.element);
         break;
+
+    case TYPE_VECTOR: {
+        const Type_Vector vector = type.spec.vector;
+        sb_push_cstr(sb, "@[");
+        if (vector.count_polymorph) {
+            sb_push_type(sb, type_without_meta(vector.count_polymorph->node.type));
+        } else {
+            sb_sprintf(sb, "%zu", vector.count);
+        }
+        sb_push(sb, ']');
+        sb_push_type(sb, *vector.element);
+    } break;
 
     case TYPE_ERROR:
         sb_push_cstr(sb, "error");
@@ -494,7 +506,7 @@ static bool type_struct_eq(Type_Struct *a, Type_Struct *b) {
     return true;
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 bool type_eq(Type a, Type b) {
     if (a.is_meta) {
         return b.is_meta;
@@ -561,6 +573,9 @@ bool type_eq(Type a, Type b) {
     case TYPE_SLICE:
         return type_eq(*a.spec.slice.element, *b.spec.slice.element);
 
+    case TYPE_VECTOR:
+        return a.spec.vector.count == b.spec.vector.count && type_eq(*a.spec.vector.element, *b.spec.vector.element);
+
     case TYPE_GROUP:
         if (a.spec.group.count != b.spec.group.count) {
             return false;
@@ -593,19 +608,20 @@ bool type_meta_kind_eq(Type type, Type_Kind kind) {
     return type.is_meta && type.kind == kind;
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 bool type_is_numeric(Type type) {
     if (type.ref || type.is_meta) {
         return false;
     }
 
-    if (type_is_integer(type) || type_is_float(type)) {
+    if (type_is_integer(type) || type_is_float(type, false)) {
         return true;
     }
 
     switch (type.kind) {
     case TYPE_RUNE:
     case TYPE_ENUM:
+    case TYPE_VECTOR:
     case TYPE_UNKNOWN_ENUM:
     case TYPE_UNKNOWN_COMPOUND:
         return true;
@@ -615,7 +631,7 @@ bool type_is_numeric(Type type) {
     }
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 bool type_is_integer(Type type) {
     if (type.ref || type.is_meta) {
         return false;
@@ -640,12 +656,17 @@ bool type_is_integer(Type type) {
     }
 }
 
-static_assert(COUNT_TYPES == 32, "");
-bool type_is_float(Type type) {
+static_assert(COUNT_TYPES == 33, "");
+bool type_is_float(Type type, bool resolve_vector) {
     if (type.ref || type.is_meta) {
         return false;
     }
-    return type.kind == TYPE_F32 || type.kind == TYPE_F64 || type.kind == TYPE_FLOAT;
+
+    Type_Kind kind = type.kind;
+    if (kind == TYPE_VECTOR && resolve_vector) {
+        kind = type.spec.vector.element->kind;
+    }
+    return kind == TYPE_F32 || kind == TYPE_F64 || kind == TYPE_FLOAT;
 }
 
 bool type_is_pointer(Type type) {
@@ -655,7 +676,7 @@ bool type_is_pointer(Type type) {
     return type.ref != 0 || type.kind == TYPE_RAWPTR;
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 bool type_is_scalar(Type type) {
     if (type.is_meta) {
         return false;
@@ -668,7 +689,7 @@ bool type_is_scalar(Type type) {
     return type.kind == TYPE_BOOL || type.kind == TYPE_RUNE || type.kind == TYPE_FN;
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 bool type_is_signed(Type type) {
     if (type.ref || type.is_meta) {
         return false;
@@ -677,6 +698,10 @@ bool type_is_signed(Type type) {
     Type_Kind kind = type.kind;
     if (kind == TYPE_ENUM) {
         kind = type.spec.enumm.underlying;
+    }
+
+    if (kind == TYPE_VECTOR) {
+        kind = type.spec.vector.element->kind;
     }
 
     switch (kind) {
@@ -702,7 +727,7 @@ bool type_is_signed(Type type) {
     }
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 bool type_is_untyped(Type type) {
     if (type.is_meta || type.ref) {
         return false;
@@ -711,7 +736,7 @@ bool type_is_untyped(Type type) {
     return type.kind == TYPE_INT || type.kind == TYPE_FLOAT;
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 bool type_is_unknown(Type type) {
     if (type.is_meta || type.ref) {
         return false;
@@ -764,7 +789,7 @@ static void hasher_add_type_struct(Hasher *h, const Type_Struct *structt) {
     }
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 void hasher_add_type(Hasher *h, const Type *t) {
     if (!t) {
         return;
@@ -836,6 +861,13 @@ void hasher_add_type(Hasher *h, const Type *t) {
     case TYPE_SLICE:
         hasher_add_type(h, t->spec.slice.element);
         break;
+
+    case TYPE_VECTOR: {
+        const Type_Vector *vector = &t->spec.vector;
+        assert(!vector->count_polymorph); // This function is never called on polymorphic values
+        hasher_add_bytes(h, &vector->count, sizeof(vector->count));
+        hasher_add_type(h, vector->element);
+    } break;
 
     case TYPE_GROUP: {
         const Type_Group *group = &t->spec.group;
@@ -1195,7 +1227,7 @@ void hasher_add_const_value(Hasher *h, const Const_Value *v) {
     }
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 Const_Value default_const_value(Type type) {
     if (type.ref) {
         return const_value_u64(0);
@@ -1264,6 +1296,10 @@ Const_Value default_const_value(Type type) {
         array.is_slice = true;
         array.element_type = type.spec.slice.element;
         return const_value_array(array);
+    }
+
+    case TYPE_VECTOR: {
+        todo(); // @vector
     }
 
     case TYPE_ERROR:

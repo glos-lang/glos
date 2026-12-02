@@ -77,7 +77,7 @@ static void put_raw_bytes_into_words(Compiler *c, QWords *words, size_t offset, 
     put_scalar_type_into_qword(c, words, LLVMIntTypeInContext(c->llvm_context, size * 8), offset);
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 static void split_type_into_qwords(Compiler *c, QWords *words, const Type *type, size_t offset, size_t size) {
     if (type->ref) {
         put_scalar_type_into_qword(c, words, LLVMPointerTypeInContext(c->llvm_context, 0), offset);
@@ -169,6 +169,13 @@ static void split_type_into_qwords(Compiler *c, QWords *words, const Type *type,
         put_scalar_type_into_qword(c, words, LLVMInt64TypeInContext(c->llvm_context), offset + 8);
         break;
 
+    case TYPE_VECTOR: {
+        const Type_Vector *spec = &type->spec.vector;
+        const size_t       element_size = LLVMABISizeOfType(c->llvm_target_data, spec->element->llvm);
+        for (size_t i = 0; i < spec->count; i++) {
+            split_type_into_qwords(c, words, spec->element, offset + i * element_size, element_size);
+        }
+    } break;
     case TYPE_GROUP: {
         const Type_Group *spec = &type->spec.group;
         for (size_t i = 0; i < spec->count; i++) {
@@ -231,7 +238,7 @@ ABI_Info get_abi_info_for_type(Compiler *c, Type *type, bool is_arg) {
     }
 
     // Special cases
-    static_assert(COUNT_TYPES == 32, "");
+    static_assert(COUNT_TYPES == 33, "");
     switch (type->kind) {
     case TYPE_VOID:
         info.is_empty = true;

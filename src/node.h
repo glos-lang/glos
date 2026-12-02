@@ -104,6 +104,8 @@ typedef enum {
     TYPE_MAP,
 
     TYPE_SLICE,
+    TYPE_VECTOR,
+
     TYPE_ERROR,
     TYPE_STRING,
 
@@ -220,6 +222,14 @@ typedef struct {
 } Type_Slice;
 
 typedef struct {
+    Type  *element;
+    size_t count;
+
+    // $N * T
+    Node_Polymorph *count_polymorph;
+} Type_Vector;
+
+typedef struct {
     Node_Polymorph *definition;
     bool            is_definition;
 } Type_Polymorph;
@@ -256,7 +266,8 @@ struct Type {
 
         Type_Map map;
 
-        Type_Slice slice;
+        Type_Slice  slice;
+        Type_Vector vector;
 
         Type_Polymorph polymorph;
 
@@ -355,7 +366,7 @@ bool type_kind_eq(Type type, Type_Kind kind);
 bool type_meta_kind_eq(Type type, Type_Kind kind);
 bool type_is_numeric(Type type);
 bool type_is_integer(Type type);
-bool type_is_float(Type type);
+bool type_is_float(Type type, bool resolve_vector);
 bool type_is_pointer(Type type);
 bool type_is_scalar(Type type);
 bool type_is_signed(Type type);
@@ -1055,9 +1066,10 @@ typedef struct {
     Node  node;
     Node *element;
     Node *count;
+    bool  is_vector;
     bool  is_dynamic;
     bool  is_compound_constructed;
-    bool  infer_array_count;
+    bool  infer_count;
 } Node_Indexable;
 
 struct Node_Define {
