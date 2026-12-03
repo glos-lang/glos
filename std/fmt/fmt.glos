@@ -148,6 +148,9 @@ type :: (w: io.Writer, t: Type) -> s64, error {
     case Type_Info_Slice
         n += wprint(w, "[]\{v.underlying}")?
 
+    case Type_Info_Vector
+        n += wprint(w, "@[\{v.count}]\{v.underlying}")?
+
     case Type_Info_Error
         return w.write([]u8("error"))
 
@@ -408,6 +411,50 @@ value :: (w: io.Writer, f: Format, nested: bool) -> s64, error {
             item.type = v.underlying
             item.data = data + rawptr(i * v.underlying.size)
             n += value(w, item, true)?
+        }
+        n += w.write([]u8("}"))?
+
+    case Type_Info_Vector
+        n += w.write([]u8("{"))?
+        if v.underlying == bool {
+            b: u64
+            for i := range v.count {
+                if i % (sizeof(b)*8) == 0 {
+                    ptr  := f.data + rawptr(i/8)
+                    left := v.count - i
+                    if left <= sizeof(u8)*8 {
+                        b = u64(*(&u8)(ptr))
+                    } else if left <= sizeof(u16)*8 {
+                        b = u64(*(&u16)(ptr))
+                    } else if left <= sizeof(u32)*8 {
+                        b = u64(*(&u32)(ptr))
+                    } else {
+                        b = *(&u64)(ptr)
+                    }
+                }
+
+                if i != 0 {
+                    n += w.write([]u8(", "))?
+                }
+
+                if bool(b & 1) {
+                    n += w.write([]u8("true"))?
+                } else {
+                    n += w.write([]u8("false"))?
+                }
+                b >>= 1
+            }
+        } else {
+            for i := range v.count {
+                if i != 0 {
+                    n += w.write([]u8(", "))?
+                }
+
+                item: Format
+                item.type = v.underlying
+                item.data = f.data + rawptr(i * v.underlying.size)
+                n += value(w, item, true)?
+            }
         }
         n += w.write([]u8("}"))?
 

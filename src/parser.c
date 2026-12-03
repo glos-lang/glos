@@ -87,18 +87,6 @@ static Token peek_token(Parser *p) {
     return p->state.ahead;
 }
 
-static void split_logical_and(Parser *p, Token *token) {
-    assert(token->kind == TOKEN_LAND);
-    token->kind = TOKEN_BAND;
-    token->sv.count--;
-
-    assert(!p->state.peeked);
-    Token next = *token;
-    next.sv.data++;
-    next.pos.col++;
-    buffer_token(p, next);
-}
-
 static bool read_token(Parser *p, Token_Kind kind) {
     peek_token(p);
     p->state.peeked = p->state.ahead.kind != kind;
@@ -870,7 +858,7 @@ static void local_assert(Parser *p, bool expected_is_local, Token token, const c
     }
 }
 
-static_assert(COUNT_TOKENS == 95, "");
+static_assert(COUNT_TOKENS == 96, "");
 static Node *parse_expr(Parser *p, Power mbp, bool groups_allowed, bool compounds_allowed, bool *should_be_switch) {
     Node_For *range_for = p->state.range_for; // Only lasts a singular level
     p->state.range_for = false;
@@ -878,7 +866,13 @@ static Node *parse_expr(Parser *p, Power mbp, bool groups_allowed, bool compound
     Node *node = NULL;
     Token token = next_token(p);
     if (token.kind == TOKEN_LAND) {
-        split_logical_and(p, &token);
+        token.kind = TOKEN_BAND;
+        token.sv.count--;
+
+        Token next = token;
+        next.sv.data++;
+        next.pos.col++;
+        buffer_token(p, next);
     }
 
     switch (token.kind) {
@@ -1234,22 +1228,36 @@ static Node *parse_expr(Parser *p, Power mbp, bool groups_allowed, bool compound
         node = parse_compound(p, NULL, token);
         break;
 
+    case TOKEN_ATSIGN:
     case TOKEN_LBRACKET: {
         node = node_alloc(p->module_current, NODE_INDEXABLE, token);
         Node_Indexable *indexable = (Node_Indexable *) node;
 
+        if (token.kind == TOKEN_ATSIGN) {
+            indexable->node.token = expect_token(p, TOKEN_LBRACKET);
+            indexable->is_vector = true;
+        }
+
         token = peek_token(p);
-        if (token.kind != TOKEN_RBRACKET) {
+        if (indexable->is_vector) {
+            if (token.kind == TOKEN_QUESTION) {
+                p->state.peeked = false;
+                indexable->infer_count = true;
+            } else {
+                indexable->count = parse_expr(p, POWER_SET, false, true, NULL);
+            }
+        } else if (token.kind != TOKEN_RBRACKET) {
             if (token.kind == TOKEN_SLICE) {
                 p->state.peeked = false;
                 indexable->is_dynamic = true;
             } else if (token.kind == TOKEN_QUESTION) {
                 p->state.peeked = false;
-                indexable->infer_array_count = true;
+                indexable->infer_count = true;
             } else {
                 indexable->count = parse_expr(p, POWER_SET, false, true, NULL);
             }
         }
+
         expect_token(p, TOKEN_RBRACKET);
         indexable->element = parse_expr(p, POWER_REF, false, false, NULL);
     } break;

@@ -632,7 +632,7 @@ void compile_stmt_switch(Compiler *c, Node_Switch *sw) {
             LLVMBuildLShr(c->llvm_builder, expr, LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), 32, true), "");
     } else if (type_is_pointer(sw->expr->type) || sw->is_expr_type_info || sw->compare_overload) {
         chain = true;
-    } else if (type_is_float(sw->expr->type)) {
+    } else if (type_is_float(sw->expr->type, true)) {
         chain = true;
         floating = true;
     }

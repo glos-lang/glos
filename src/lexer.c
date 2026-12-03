@@ -409,7 +409,7 @@ static bool lexer_read_if_rune_is_ident(Lexer *l) {
     return true;
 }
 
-static_assert(COUNT_TOKENS == 95, "");
+static_assert(COUNT_TOKENS == 96, "");
 Token lexer_iter(Lexer *l) {
     skip_whitespace(l);
 
@@ -791,7 +791,9 @@ Token lexer_iter(Lexer *l) {
         while (lexer_read_if_rune_is_ident(l));
         token.sv.count -= l->sv.count;
 
-        if (sv_match(token.sv, "@hash") || sv_match(token.sv, "@format")) {
+        if (token.sv.count == 1) {
+            token.kind = TOKEN_ATSIGN;
+        } else if (sv_match(token.sv, "@hash") || sv_match(token.sv, "@format")) {
             token.kind = TOKEN_IDENT;
         } else {
             error_parts(EK_ERROR, token.sv, token.pos, "Invalid hook method '" SV_Fmt "'", SV_Arg(token.sv));

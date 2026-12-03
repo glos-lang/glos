@@ -35,7 +35,7 @@ LLVMValueRef create_const_struct_from_single_value_if_not_already(Compiler *c, L
     return LLVMConstStructInContext(c->llvm_context, &value, 1, false);
 }
 
-static_assert(COUNT_CONST_VALUES == 14, "");
+static_assert(COUNT_CONST_VALUES == 15, "");
 LLVMValueRef compile_const_value(Compiler *c, Const_Value value, Type type) {
     switch (value.kind) {
     case CONST_VALUE_INT:
@@ -184,6 +184,28 @@ LLVMValueRef compile_const_value(Compiler *c, Const_Value value, Type type) {
 
     case CONST_VALUE_STRING:
         return compile_string_into_const_value(c, value.as.string);
+
+    case CONST_VALUE_VECTOR: {
+        const Const_Value_Vector vector = value.as.vector;
+        compile_type(c, vector.element_type);
+
+        LLVMValueRef result = NULL;
+        {
+            const size_t group_values_count_save = c->group_values.count;
+            for (size_t i = 0; i < vector.count; i++) {
+                da_push(&c->group_values, compile_const_value(c, vector.data[i], *vector.element_type));
+            }
+            LLVMValueRef *elements = &c->group_values.data[group_values_count_save];
+
+            if (vector.is_slice) {
+                todo(); // @vector
+            }
+
+            result = LLVMConstVector(elements, vector.count);
+            c->group_values.count = group_values_count_save;
+        }
+        return result;
+    }
 
     case CONST_VALUE_MODULE:
         unreachable();

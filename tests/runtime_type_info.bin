@@ -1,5 +1,5 @@
 EXIT 0
-STDOUT 734
+STDOUT 754
 bool
 rune
 s8
@@ -55,6 +55,8 @@ struct {
 [..]string
 map[string]s64
 []string
+@[69]f32
+@[420]bool
 struct {
     name: string // offset = 0
     next: &<Recursive> // offset = 16

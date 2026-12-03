@@ -104,6 +104,8 @@ typedef enum {
     TYPE_MAP,
 
     TYPE_SLICE,
+    TYPE_VECTOR,
+
     TYPE_ERROR,
     TYPE_STRING,
 
@@ -220,6 +222,14 @@ typedef struct {
 } Type_Slice;
 
 typedef struct {
+    Type  *element;
+    size_t count;
+
+    // $N * T
+    Node_Polymorph *count_polymorph;
+} Type_Vector;
+
+typedef struct {
     Node_Polymorph *definition;
     bool            is_definition;
 } Type_Polymorph;
@@ -256,7 +266,8 @@ struct Type {
 
         Type_Map map;
 
-        Type_Slice slice;
+        Type_Slice  slice;
+        Type_Vector vector;
 
         Type_Polymorph polymorph;
 
@@ -355,7 +366,7 @@ bool type_kind_eq(Type type, Type_Kind kind);
 bool type_meta_kind_eq(Type type, Type_Kind kind);
 bool type_is_numeric(Type type);
 bool type_is_integer(Type type);
-bool type_is_float(Type type);
+bool type_is_float(Type type, bool resolve_vector);
 bool type_is_pointer(Type type);
 bool type_is_scalar(Type type);
 bool type_is_signed(Type type);
@@ -383,6 +394,7 @@ typedef enum {
     CONST_VALUE_MAP,
 
     CONST_VALUE_STRING,
+    CONST_VALUE_VECTOR,
 
     CONST_VALUE_MODULE,
     CONST_VALUE_POLYMORPH,
@@ -416,6 +428,14 @@ typedef struct {
 } Const_Value_Array;
 
 typedef struct {
+    Type        *element_type;
+    Const_Value *data;
+    size_t       count;
+
+    bool is_slice;
+} Const_Value_Vector;
+
+typedef struct {
     Node_Polymorph *polymorph;
     bool            is_definition;
 } Const_Value_Polymorph;
@@ -439,14 +459,15 @@ struct Const_Value {
 
         Type_Map map;
 
-        SV string;
+        SV                 string;
+        Const_Value_Vector vector;
 
         Module               *module;
         Const_Value_Polymorph polymorph;
     } as;
 };
 
-static_assert(COUNT_CONST_VALUES == 14, "");
+static_assert(COUNT_CONST_VALUES == 15, "");
 #define const_value_int(v)   ((Const_Value) {.kind = CONST_VALUE_INT, .as.integer = (v)})
 #define const_value_i64(v)   ((Const_Value) {.kind = CONST_VALUE_INT, .as.integer = int128_from_i64(v)})
 #define const_value_u64(v)   ((Const_Value) {.kind = CONST_VALUE_INT, .as.integer = int128_from_u64(v)})
@@ -465,6 +486,7 @@ static_assert(COUNT_CONST_VALUES == 14, "");
 #define const_value_map(v)           ((Const_Value) {.kind = CONST_VALUE_MAP, .as.map = (v)})
 
 #define const_value_string(v) ((Const_Value) {.kind = CONST_VALUE_STRING, .as.string = (v)})
+#define const_value_vector(v) ((Const_Value) {.kind = CONST_VALUE_VECTOR, .as.vector = (v)})
 
 #define const_value_module(v)    ((Const_Value) {.kind = CONST_VALUE_MODULE, .as.module = (v)})
 #define const_value_polymorph(v) ((Const_Value) {.kind = CONST_VALUE_POLYMORPH, .as.polymorph = (v)})
@@ -1055,9 +1077,10 @@ typedef struct {
     Node  node;
     Node *element;
     Node *count;
+    bool  is_vector;
     bool  is_dynamic;
     bool  is_compound_constructed;
-    bool  infer_array_count;
+    bool  infer_count;
 } Node_Indexable;
 
 struct Node_Define {

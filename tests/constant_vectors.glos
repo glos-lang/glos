@@ -1,0 +1,96 @@
+main :: () {
+    // Integers
+    {
+        a :: @[4]s32 {1, 2, 4, 7}
+        println(a)
+
+        b :: @[4]s32 {1, 3, 5, 2}
+        println(b)
+
+        println()
+        println(A0)
+        println(A1)
+        println(A2)
+        println(A3)
+        println(A4)
+        println(A5)
+
+        println()
+        println(A6)
+        println(A7)
+        println(A8)
+        println(A9)
+        println(A10)
+        println(A11)
+
+        println()
+        println(A12)
+        println(A13)
+        println(A14)
+        println(A15)
+        println(A16)
+        println(A17)
+
+        A0 :: a + b
+        A1 :: a - b
+        A2 :: a * b
+        A3 :: a / b
+        A4 :: a % b
+        A5 :: -a
+
+        A6  :: a << b
+        A7  :: a >> b
+        A8  :: a & b
+        A9  :: a | b
+        A10 :: a ^ b
+        A11 :: ~a
+
+        A12 :: a > b
+        A13 :: a >= b
+        A14 :: a < b
+        A15 :: a <= b
+        A16 :: a == b
+        A17 :: a != b
+    }
+
+    println()
+
+    // Floats
+    {
+        a :: @[3]f64 {1.0, 2.2, 3.1}
+        println(a)
+
+        b :: @[3]f64 {1.0, 2.1, 3.2}
+        println(b)
+
+        println()
+        println(A0)
+        println(A1)
+        println(A2)
+        println(A3)
+        println(A4)
+        println(A5)
+
+        println()
+        println(A6)
+        println(A7)
+        println(A8)
+        println(A9)
+        println(A10)
+        println(A11)
+
+        A0 :: a + b
+        A1 :: a - b
+        A2 :: a * b
+        A3 :: a / b
+        A4 :: a % b
+        A5 :: -a
+
+        A6  :: a > b
+        A7  :: a >= b
+        A8  :: a < b
+        A9  :: a <= b
+        A10 :: a == b
+        A11 :: a != b
+    }
+}

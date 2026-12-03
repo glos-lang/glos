@@ -39,6 +39,7 @@ Type_Info :: struct {
         Type_Info_Dynamic_Array
         Type_Info_Map
         Type_Info_Slice
+        Type_Info_Vector
         Type_Info_Error
         Type_Info_String
     }
@@ -110,6 +111,11 @@ Type_Info_Map :: struct {
 
 Type_Info_Slice :: struct {
     underlying: Type
+}
+
+Type_Info_Vector :: struct {
+    underlying: Type
+    count:      s64
 }
 
 Type_Info_Error  :: struct {}

@@ -183,7 +183,7 @@ void add_monomorph_parameter_default_value(
     }
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 void infer_monomorph_parameters(Compiler *c, const Type *actual, const Type *expected, Node *n, i64 group_index) {
     if (actual->ref < expected->ref) {
         return;
@@ -332,6 +332,33 @@ void infer_monomorph_parameters(Compiler *c, const Type *actual, const Type *exp
 
             if (element) {
                 infer_monomorph_parameters(c, element, expected->spec.slice.element, n, group_index);
+            }
+        }
+        break;
+
+    case TYPE_VECTOR:
+        if (type_kind_eq(*actual, expected->kind) && actual->ref == expected->ref) {
+            Type_Vector as = actual->spec.vector;
+            Type_Vector es = expected->spec.vector;
+            if (es.count_polymorph) {
+#ifdef MONOMORPHIZATION_LOG
+                ansi_set(stderr, ANSI_COLOR_BLUE | ANSI_BOLD);
+                fprintf(
+                    stderr,
+                    "    Infer %s to be %zu\n\n",
+                    type_to_cstr(type_without_meta(es.count_polymorph->node.type)),
+                    as.count);
+                ansi_reset(stderr);
+#endif // MONOMORPHIZATION_LOG
+
+                add_monomorph_parameter_ex(
+                    c, es.count_polymorph, (Type) {.kind = TYPE_S64}, const_value_u64(as.count), NULL, n, group_index);
+
+                es.count = as.count;
+            }
+
+            if (as.count == es.count) {
+                infer_monomorph_parameters(c, as.element, es.element, n, group_index);
             }
         }
         break;
@@ -773,7 +800,7 @@ static void monomorphize_node(Compiler *c, Node **np, bool first) {
     }
 }
 
-static_assert(COUNT_TYPES == 32, "");
+static_assert(COUNT_TYPES == 33, "");
 static bool type_is_polymorphic(Type type) {
     switch (type.kind) {
     case TYPE_FN: {
@@ -801,6 +828,9 @@ static bool type_is_polymorphic(Type type) {
 
     case TYPE_SLICE:
         return type_is_polymorphic(*type.spec.slice.element);
+
+    case TYPE_VECTOR:
+        return type.spec.vector.count_polymorph != NULL || type_is_polymorphic(*type.spec.vector.element);
 
     case TYPE_POLYMORPH: {
         Node_Polymorph *polymorph = type.spec.polymorph.definition;
