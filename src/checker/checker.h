@@ -89,7 +89,6 @@ Type_Trait_Impl *check_type_satisfies_trait(Compiler *c, Type type, Type_Trait *
 Const_Value const_value_to_trait(Node *n, Type *type, Type_Trait_Impl *impl, Const_Value value);
 Const_Value const_value_to_union(Type union_type, size_t union_index, Const_Value value);
 
-bool        eval_const_binary_equality(Compiler *c, Node_Binary *binary, bool casting_untyped);
 Const_Value const_value_of_var(Node_Atom *var);
 
 Const_Value eval_const_expr_atom(Compiler *c, Node_Atom *atom, bool ref, bool casting_untyped);

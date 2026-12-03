@@ -375,7 +375,7 @@ void push_context_replace(Compiler *c, Context_Replace *replace, Node_Atom *from
     if (replace->to->definition_spec->is_const && !type_eq(replace->from->node.type, (Type) {.kind = TYPE_ERROR})) {
         Const_Value *value = &replace->to->definition_spec->const_value;
 
-        static_assert(COUNT_CONST_VALUES == 14, "");
+        static_assert(COUNT_CONST_VALUES == 15, "");
         switch (value->kind) {
         case CONST_VALUE_TRAIT: {
             const Const_Value_Trait trait = value->as.trait;

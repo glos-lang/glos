@@ -162,7 +162,7 @@ LLVMValueRef compile_ident(Compiler *c, Node *n, Node_Atom *definition, bool ref
         }
 
         if (const_value) {
-            static_assert(COUNT_CONST_VALUES == 14, "");
+            static_assert(COUNT_CONST_VALUES == 15, "");
             switch (const_value->kind) {
             case CONST_VALUE_TRAIT:
             case CONST_VALUE_UNION:
@@ -171,6 +171,7 @@ LLVMValueRef compile_ident(Compiler *c, Node *n, Node_Atom *definition, bool ref
             case CONST_VALUE_DYNAMIC_ARRAY:
             case CONST_VALUE_MAP:
             case CONST_VALUE_STRING:
+            case CONST_VALUE_VECTOR:
                 if (!definition->definition_spec->llvm) {
                     definition->definition_spec->llvm =
                         compile_const_value_into_memory(c, compile_const_value(c, *const_value, n->type));
@@ -554,7 +555,7 @@ void compile_optional_arguments(Compiler *c, Typed_LLVM_Value *args, const Type_
 
             value = LLVMBuildLoad2(c->llvm_builder, arg->type.llvm, memory, "");
         } else {
-            static_assert(COUNT_CONST_VALUES == 14, "");
+            static_assert(COUNT_CONST_VALUES == 15, "");
             switch (arg->default_value->kind) {
             case CONST_VALUE_TRAIT:
             case CONST_VALUE_UNION:
@@ -563,6 +564,7 @@ void compile_optional_arguments(Compiler *c, Typed_LLVM_Value *args, const Type_
             case CONST_VALUE_DYNAMIC_ARRAY:
             case CONST_VALUE_MAP:
             case CONST_VALUE_STRING:
+            case CONST_VALUE_VECTOR:
                 if (!arg->default_value_llvm) {
                     arg->default_value_llvm =
                         compile_const_value_into_memory(c, compile_const_value(c, *arg->default_value, arg->type));

@@ -394,6 +394,7 @@ typedef enum {
     CONST_VALUE_MAP,
 
     CONST_VALUE_STRING,
+    CONST_VALUE_VECTOR,
 
     CONST_VALUE_MODULE,
     CONST_VALUE_POLYMORPH,
@@ -427,6 +428,14 @@ typedef struct {
 } Const_Value_Array;
 
 typedef struct {
+    Type        *element_type;
+    Const_Value *data;
+    size_t       count;
+
+    bool is_slice;
+} Const_Value_Vector;
+
+typedef struct {
     Node_Polymorph *polymorph;
     bool            is_definition;
 } Const_Value_Polymorph;
@@ -450,14 +459,15 @@ struct Const_Value {
 
         Type_Map map;
 
-        SV string;
+        SV                 string;
+        Const_Value_Vector vector;
 
         Module               *module;
         Const_Value_Polymorph polymorph;
     } as;
 };
 
-static_assert(COUNT_CONST_VALUES == 14, "");
+static_assert(COUNT_CONST_VALUES == 15, "");
 #define const_value_int(v)   ((Const_Value) {.kind = CONST_VALUE_INT, .as.integer = (v)})
 #define const_value_i64(v)   ((Const_Value) {.kind = CONST_VALUE_INT, .as.integer = int128_from_i64(v)})
 #define const_value_u64(v)   ((Const_Value) {.kind = CONST_VALUE_INT, .as.integer = int128_from_u64(v)})
@@ -476,6 +486,7 @@ static_assert(COUNT_CONST_VALUES == 14, "");
 #define const_value_map(v)           ((Const_Value) {.kind = CONST_VALUE_MAP, .as.map = (v)})
 
 #define const_value_string(v) ((Const_Value) {.kind = CONST_VALUE_STRING, .as.string = (v)})
+#define const_value_vector(v) ((Const_Value) {.kind = CONST_VALUE_VECTOR, .as.vector = (v)})
 
 #define const_value_module(v)    ((Const_Value) {.kind = CONST_VALUE_MODULE, .as.module = (v)})
 #define const_value_polymorph(v) ((Const_Value) {.kind = CONST_VALUE_POLYMORPH, .as.polymorph = (v)})
