@@ -81,22 +81,6 @@ extern {
     // Vector with components value 1.0f
     Vector2One :: () -> Vector2
 
-    // Add two vectors (v1 + v2)
-    #link "Vector2Add"
-    operator + :: (this: Vector2, v2: Vector2) -> Vector2
-
-    // Add vector and float value
-    #link "Vector2AddValue"
-    AddValue :: (this: Vector2, add: C.float) -> Vector2
-
-    // Subtract two vectors (v1 - v2)
-    #link "Vector2Subtract"
-    operator - :: (this: Vector2, v2: Vector2) -> Vector2
-
-    // Subtract vector by float value
-    #link "Vector2SubtractValue"
-    SubtractValue :: (this: Vector2, sub: C.float) -> Vector2
-
     // Calculate vector length
     #link "Vector2Length"
     Length :: (this: Vector2) -> C.float
@@ -133,21 +117,9 @@ extern {
     #link "Vector2LineAngle"
     LineAngle :: (this: Vector2, end: Vector2) -> C.float
 
-    // Scale vector (multiply by value)
-    #link "Vector2Scale"
-    Scale :: (this: Vector2, scale: C.float) -> Vector2
-
-    // Multiply vector by vector
-    #link "Vector2Multiply"
-    operator * :: (this: Vector2, v2: Vector2) -> Vector2
-
     // Negate vector
     #link "Vector2Negate"
     Negate :: (this: Vector2) -> Vector2
-
-    // Divide vector by vector
-    #link "Vector2Divide"
-    operator / :: (this: Vector2, v2: Vector2) -> Vector2
 
     // Normalize provided vector
     #link "Vector2Normalize"
@@ -212,30 +184,6 @@ extern {
     // Vector with components value 1.0f
     Vector3One :: () -> Vector3
 
-    // Add two vectors
-    #link "Vector3Add"
-    operator + :: (this: Vector3, v2: Vector3) -> Vector3
-
-    // Add vector and float value
-    #link "Vector3AddValue"
-    AddValue :: (this: Vector3, add: C.float) -> Vector3
-
-    // Subtract two vectors
-    #link "Vector3Subtract"
-    operator - :: (this: Vector3, v2: Vector3) -> Vector3
-
-    // Subtract vector by float value
-    #link "Vector3SubtractValue"
-    SubtractValue :: (this: Vector3, sub: C.float) -> Vector3
-
-    // Multiply vector by scalar
-    #link "Vector3Scale"
-    Scale :: (this: Vector3, scalar: C.float) -> Vector3
-
-    // Multiply vector by vector
-    #link "Vector3Multiply"
-    operator * :: (this: Vector3, v2: Vector3) -> Vector3
-
     // Calculate two vectors cross product
     #link "Vector3CrossProduct"
     CrossProduct :: (this: Vector3, v2: Vector3) -> Vector3
@@ -271,10 +219,6 @@ extern {
     // Negate provided vector (invert direction)
     #link "Vector3Negate"
     Negate :: (this: Vector3) -> Vector3
-
-    // Divide vector by vector
-    #link "Vector3Divide"
-    operator / :: (this: Vector3, v2: Vector3) -> Vector3
 
     // Normalize provided vector
     #link "Vector3Normalize"
@@ -375,22 +319,6 @@ extern {
     // Get vector one
     Vector4One :: () -> Vector4
 
-    // Add two vectors
-    #link "Vector4Add"
-    operator + :: (this: Vector4, v2: Vector4) -> Vector4
-
-    // Add value to vector components
-    #link "Vector4AddValue"
-    AddValue :: (this: Vector4, add: C.float) -> Vector4
-
-    // Substract vectors
-    #link "Vector4Subtract"
-    operator - :: (this: Vector4, v2: Vector4) -> Vector4
-
-    // Substract value from vector components
-    #link "Vector4SubtractValue"
-    SubtractValue :: (this: Vector4, add: C.float) -> Vector4
-
     // Vector length
     #link "Vector4Length"
     Length :: (this: Vector4) -> C.float
@@ -411,21 +339,9 @@ extern {
     #link "Vector4DistanceSqr"
     DistanceSqr :: (this: Vector4, v2: Vector4) -> C.float
 
-    // Scale vector components by value (multiply)
-    #link "Vector4Scale"
-    Scale :: (this: Vector4, scale: C.float) -> Vector4
-
-    // Multiply vector by vector
-    #link "Vector4Multiply"
-    operator * :: (this: Vector4, v2: Vector4) -> Vector4
-
     // Negate vector
     #link "Vector4Negate"
     Negate :: (this: Vector4) -> Vector4
-
-    // Divide vector by vector
-    #link "Vector4Divide"
-    operator / :: (this: Vector4, v2: Vector4) -> Vector4
 
     // Normalize provided vector
     #link "Vector4Normalize"
@@ -538,22 +454,6 @@ extern {
     #link "MatrixToFloatV"
     ToFloatV :: (this: Matrix) -> [16]C.float
 
-    // Add two quaternions
-    #link "QuaternionAdd"
-    operator + :: (this: Quaternion, q2: Quaternion) -> Quaternion
-
-    // Add quaternion and float value
-    #link "QuaternionAddValue"
-    AddValue :: (this: Quaternion, add: C.float) -> Quaternion
-
-    // Subtract two quaternions
-    #link "QuaternionSubtract"
-    operator - :: (this: Quaternion, q2: Quaternion) -> Quaternion
-
-    // Subtract quaternion and float value
-    #link "QuaternionSubtractValue"
-    SubtractValue :: (this: Quaternion, sub: C.float) -> Quaternion
-
     // Get identity quaternion
     QuaternionIdentity :: () -> Quaternion
 
@@ -568,18 +468,6 @@ extern {
     // Invert provided quaternion
     #link "QuaternionInvert"
     Invert :: (this: Quaternion) -> Quaternion
-
-    // Calculate two quaternion multiplication
-    #link "QuaternionMultiply"
-    operator * :: (this: Quaternion, q2: Quaternion) -> Quaternion
-
-    // Scale quaternion by float value
-    #link "QuaternionScale"
-    Scale :: (this: Quaternion, mul: C.float) -> Quaternion
-
-    // Divide two quaternions
-    #link "QuaternionDivide"
-    operator / :: (this: Quaternion, q2: Quaternion) -> Quaternion
 
     // Calculate linear interpolation between two quaternions
     #link "QuaternionLerp"
