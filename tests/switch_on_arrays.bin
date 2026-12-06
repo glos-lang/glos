@@ -1,0 +1,7 @@
+EXIT 0
+STDOUT 10
+1, 1
+A, B
+
+STDERR 0
+

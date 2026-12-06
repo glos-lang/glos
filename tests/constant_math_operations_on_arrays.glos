@@ -1,0 +1,171 @@
+main :: () {
+    // Integers
+    {
+        a :: [4]s32 {2, 3, 4, 5}
+        println(a)
+
+        b :: [4]s32 {2, 3, 4, 5}
+        println(b)
+
+        c :: [4]s32 {3, 4, 5, 6}
+        println(c)
+
+        d :: [4]s32 {1, 2, 3, 4}
+        println(d)
+
+        println()
+        println(A0)
+        println(A1)
+        println(A2)
+        println(A3)
+        println(A4)
+        println(A5)
+
+        println()
+        println(A6)
+        println(A7)
+        println(A8)
+
+        println()
+        println(A9)
+        println(A10)
+        println(A11)
+
+        println()
+        println(A12)
+        println(A13)
+        println(A14)
+
+        println()
+        println(A15)
+        println(A16)
+        println(A17)
+
+        println()
+        println(A18)
+        println(A19)
+        println(A20)
+
+        println()
+        println(A21)
+        println(A22)
+        println(A23)
+
+        A0 :: a + b
+        A1 :: a - d
+        A2 :: a * b
+        A3 :: a / b
+        A4 :: a % d
+        A5 :: -a
+
+        A6 :: a > b
+        A7 :: a > c
+        A8 :: a > d
+
+        A9  :: a >= b
+        A10 :: a >= c
+        A11 :: a >= d
+
+        A12 :: a < b
+        A13 :: a < c
+        A14 :: a < d
+
+        A15 :: a <= b
+        A16 :: a <= c
+        A17 :: a <= d
+
+        A18 :: a == b
+        A19 :: a == c
+        A20 :: a == d
+
+        A21 :: a != b
+        A22 :: a != c
+        A23 :: a != d
+    }
+
+    println()
+
+    // Floats
+    {
+        a :: [4]f32 {2.2, 3.3, 4.4, 5.5}
+        println(a)
+
+        b :: [4]f32 {2.2, 3.3, 4.4, 5.5}
+        println(b)
+
+        c :: [4]f32 {3.3, 4.4, 5.5, 6.6}
+        println(c)
+
+        d :: [4]f32 {1.1, 2.2, 3.3, 4.4}
+        println(d)
+
+        println()
+        println(A0)
+        println(A1)
+        println(A2)
+        println(A3)
+        println(A4)
+        println(A5)
+
+        println()
+        println(A6)
+        println(A7)
+        println(A8)
+
+        println()
+        println(A9)
+        println(A10)
+        println(A11)
+
+        println()
+        println(A12)
+        println(A13)
+        println(A14)
+
+        println()
+        println(A15)
+        println(A16)
+        println(A17)
+
+        println()
+        println(A18)
+        println(A19)
+        println(A20)
+
+        println()
+        println(A21)
+        println(A22)
+        println(A23)
+
+        A0 :: a + b
+        A1 :: a - d
+        A2 :: a * b
+        A3 :: a / b
+        A4 :: a % d
+        A5 :: -a
+
+        A6 :: a > b
+        A7 :: a > c
+        A8 :: a > d
+
+        A9  :: a >= b
+        A10 :: a >= c
+        A11 :: a >= d
+
+        A12 :: a < b
+        A13 :: a < c
+        A14 :: a < d
+
+        A15 :: a <= b
+        A16 :: a <= c
+        A17 :: a <= d
+
+        A18 :: a == b
+        A19 :: a == c
+        A20 :: a == d
+
+        A21 :: a != b
+        A22 :: a != c
+        A23 :: a != d
+    }
+}

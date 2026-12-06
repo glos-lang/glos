@@ -1,0 +1,24 @@
+main :: () {
+    a := [4]s32 {1, 2, 3, 4}
+    println(a.x, a.y, a.z, a.w)
+    println(a.r, a.g, a.b, a.a)
+    println(a.u, a.v)
+    println(a.wzyx)
+    println(a.abgr)
+    println(a.vu)
+    println(a.xyxyxxwx)
+    println(a.rrr)
+    println(a.uuuvu)
+
+    a := [2][2]s32 {{1, 2}, {3, 4}}
+    println(a.x)
+    println(a.y)
+    println(a.yx)
+    println(a.yyy)
+
+    A :: [?]s32 {1, 2, 3, 4}
+    B :: A.wzyx
+    C :: A.b
+    println(B)
+    println(C)
+}

@@ -288,15 +288,15 @@ void pretty_print_oms(SV name, OMS oms, const Type *receiver, bool partial_compa
     ansi_reset(stderr);
 }
 
-Node_Fn *get_operator_overload(Compiler *c, SV operator, Node *receiver, Node *op, Module *module) {
-    return get_operator_overload_ex(c, operator, receiver->type, op, module, true, true, receiver, -1);
+Operator get_operator_overload(Compiler *c, SV op, Node *receiver, Node *expr, Module *module) {
+    return get_operator_overload_ex(c, op, receiver->type, expr, module, true, true, receiver, -1);
 }
 
-Node_Fn *get_operator_overload_ex(
+Operator get_operator_overload_ex(
     Compiler *c,
-    SV        operator,
+    SV        op,
     Type      receiver,
-    Node     *op,
+    Node     *expr,
     Module   *module,
     bool      monomorphize_if_needed,
     bool      partial_comparison_acceptable,
@@ -305,10 +305,10 @@ Node_Fn *get_operator_overload_ex(
 {
     unused(partial_comparison_acceptable);
     Method_Spec spec = {0};
-    if (get_method_spec(c, n, receiver, operator, &spec, NULL)) {
-        if (sv_eq(operator, OPERATOR_MUL) || sv_eq(operator, OPERATOR_DIV) || sv_eq(operator, OPERATOR_MOD)) {
+    if (get_method_spec(c, n, receiver, op, &spec, NULL)) {
+        if (sv_eq(op, OPERATOR_MUL) || sv_eq(op, OPERATOR_DIV) || sv_eq(op, OPERATOR_MOD)) {
             if (type_is_pointer(receiver)) {
-                error_node(EK_ERROR, n, "The operator '" SV_Fmt "' is not valid for pointers", SV_Arg(operator));
+                error_node(EK_ERROR, n, "The operator '" SV_Fmt "' is not valid for pointers", SV_Arg(op));
                 if (group_index == -1) {
                     afprintf(
                         stderr,
@@ -333,10 +333,10 @@ Node_Fn *get_operator_overload_ex(
         if (method) {
             if (method->polymorphs.count && monomorphize_if_needed) {
                 Call_Checker cc = {0};
-                cc.expr = op;
-                cc.fn_source = op;
+                cc.expr = expr;
+                cc.fn_source = expr;
                 cc.fn = (Node *) method;
-                cc.end = op->token;
+                cc.end = expr->token;
 
                 cc.is_method = true;
                 cc.receiver = n;
@@ -362,12 +362,9 @@ Node_Fn *get_operator_overload_ex(
                     exit(c, 1);
                 }
             }
-            return method;
+            return (Operator) {.fn = method};
         }
     }
-
-    check_that_type_is_known(c, n);
-    error_node_begin(EK_ERROR, op);
 
     OMS oms = 0;
     if (sv_eq(spec.name, OPERATOR_ADD)) {
@@ -391,6 +388,39 @@ Node_Fn *get_operator_overload_ex(
     } else {
         unreachable();
     }
+
+    if ((oms == OMS_ARITH || oms == OMS_CMP) && type_kind_eq(receiver, TYPE_ARRAY) && receiver.ref == 0) {
+        const Type_Array *array = &receiver.spec.array;
+
+        Operator o = {0};
+        if (!type_is_numeric(*array->element) &&         //
+            !type_is_pointer(*array->element) &&         //
+            !type_kind_eq(*array->element, TYPE_BOOL) && //
+            !type_kind_eq(*array->element, TYPE_FN))     //
+        {
+            o = get_operator_overload_ex(
+                c,
+                op,
+                *array->element,
+                expr,
+                module,
+                monomorphize_if_needed,
+                partial_comparison_acceptable,
+                n,
+                group_index);
+        }
+
+        if (!o.flat_array_count) {
+            o.flat_array_count = 1;
+        }
+
+        o.flat_array_count *= array->count;
+        o.array_depth++;
+        return o;
+    }
+
+    check_that_type_is_known(c, n);
+    error_node_begin(EK_ERROR, expr);
 
     if (oms == OMS_RANGE) {
         fprintf(stderr, "Iteration is not defined for %s", type_to_cstr(receiver));

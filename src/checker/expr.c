@@ -20,7 +20,7 @@ static void check_whether_member_access_is_valid(Compiler *c, Node_Member *m) {
 }
 
 static_assert(COUNT_TOKENS == 95, "");
-static Node_Fn *check_assignment_lhs_for_arithmetics(Compiler *c, Node_Binary *binary, Node *n) {
+static Operator check_assignment_lhs_for_arithmetics(Compiler *c, Node_Binary *binary, Node *n) {
     const Token_Kind op = binary->node.token.kind;
     if (op != TOKEN_SET && n->kind == NODE_INDEX) {
         ((Node_Index *) n)->is_assign = false;
@@ -69,7 +69,7 @@ static Node_Fn *check_assignment_lhs_for_arithmetics(Compiler *c, Node_Binary *b
         break;
     }
 
-    return NULL;
+    return (Operator) {0};
 }
 
 static void check_assignment(Compiler *c, Node_Binary *binary) {
@@ -626,16 +626,16 @@ void check_expr_binary(Compiler *c, Node_Binary *binary, bool check_children) {
                 binary->lhs,
                 -1);
 
-            if (!binary->overload->is_compare_operator_complete) {
-                assert(binary->overload->returns.head);
+            if (binary->overload.fn && !binary->overload.fn->is_compare_operator_complete) {
+                assert(binary->overload.fn->returns.head);
                 error_node(
                     EK_ERROR, n, "Type %s does not implement ordered comparisons", type_to_cstr(binary->lhs->type));
                 error_node(
                     EK_NOTE,
-                    binary->overload->returns.head,
+                    binary->overload.fn->returns.head,
                     "The method '" SV_Fmt "' only implements equality checking since its return type is %s, not %s",
-                    SV_Arg(binary->overload->defined_as->node.token.sv),
-                    type_to_cstr(*binary->overload->node.type.spec.fn->return_type),
+                    SV_Arg(binary->overload.fn->defined_as->node.token.sv),
+                    type_to_cstr(*binary->overload.fn->node.type.spec.fn->return_type),
                     type_to_cstr(c->ordering_type));
                 exit(c, 1);
             }
@@ -803,7 +803,6 @@ void check_expr_member(Compiler *c, Node_Member *member, Ref_Kind ref, bool *is_
                 member->is_enum = true;
                 n->type = type_without_meta(member->lhs->type);
             } else if (type_kind_eq(member->lhs->type, TYPE_TRAIT)) {
-
                 Type_Trait *spec = member->lhs->type.spec.trait;
                 if (member->rhs) {
                     check_expr(c, member->rhs, REF_NONE);
@@ -897,7 +896,51 @@ void check_expr_member(Compiler *c, Node_Member *member, Ref_Kind ref, bool *is_
                     n->is_memory = false;
                     *is_ref_valid = ref == REF_NONE;
                 } else {
-                    error_undefined_in(c, &n->token, &member->lhs->type, "field");
+                    const SV swizzles[] = {
+                        SV_Lit("xyzw"),
+                        SV_Lit("rgba"),
+                        SV_Lit("uv"),
+                    };
+
+                    for (size_t i = 0; i < len(swizzles); i++) {
+                        const SV swizzle = swizzles[i];
+                        if (sv_find(swizzle, *n->token.sv.data, NULL)) {
+                            member->is_swizzle = true;
+                            for (size_t i = 0; i < n->token.sv.count; i++) {
+                                size_t index = 0;
+                                if (!sv_find(swizzle, n->token.sv.data[i], &index)) {
+                                    member->is_swizzle = false;
+                                    break;
+                                }
+
+                                if (index >= member->lhs->type.spec.array.count) {
+                                    error_token(
+                                        EK_ERROR,
+                                        n->token,
+                                        "Component '%c' does not exist in type %s",
+                                        n->token.sv.data[i],
+                                        type_to_cstr(member->lhs->type));
+                                    exit(c, 1);
+                                }
+                            }
+
+                            if (!member->is_swizzle) {
+                                break;
+                            }
+                        }
+                    }
+
+                    if (member->is_swizzle) {
+                        if (n->token.sv.count == 1) {
+                            n->type = *member->lhs->type.spec.array.element;
+                        } else {
+                            n->type = member->lhs->type;
+                            n->type.spec.array.count = n->token.sv.count;
+                            *is_ref_valid = ref == REF_NONE;
+                        }
+                    } else {
+                        error_undefined_in(c, &n->token, &member->lhs->type, "field");
+                    }
                 }
             } else if (type_kind_eq(member->lhs->type, TYPE_DYNAMIC_ARRAY)) {
                 if (sv_match(n->token.sv, "data")) {
@@ -2232,7 +2275,7 @@ void check_expr_index(Compiler *c, Node_Index *index, Ref_Kind ref, bool *is_ref
                 n->type = (Type) {.kind = TYPE_SLICE, .spec.slice.element = n->type.spec.dynamic_array.element};
             }
         } else {
-            index->overload = get_operator_overload(c, OPERATOR_SLICE, index->lhs, n, n->module);
+            index->overload = get_operator_overload(c, OPERATOR_SLICE, index->lhs, n, n->module).fn;
             assert(index->overload->node.type.kind == TYPE_FN);
             const Type_Fn *fn_spec = index->overload->node.type.spec.fn;
             check_whether_receiver_can_be_passed(c, n, index->lhs, fn_spec, "operator method");
@@ -2288,7 +2331,7 @@ void check_expr_index(Compiler *c, Node_Index *index, Ref_Kind ref, bool *is_ref
             type_assert_numeric(c, index->a, false, false);
             n->type = (Type) {.kind = TYPE_U8};
         } else {
-            index->overload = get_operator_overload(c, OPERATOR_INDEX, index->lhs, n, n->module);
+            index->overload = get_operator_overload(c, OPERATOR_INDEX, index->lhs, n, n->module).fn;
 
             assert(index->overload->node.type.kind == TYPE_FN);
             const Type_Fn *fn_spec = index->overload->node.type.spec.fn;
@@ -2600,7 +2643,7 @@ void check_expr(Compiler *c, Node *n, Ref_Kind ref) {
             n->type = *a_type;
             range->is_integer = true;
         } else {
-            range->overload = get_operator_overload(c, OPERATOR_RANGE, range->a, range->a, n->module);
+            range->overload = get_operator_overload(c, OPERATOR_RANGE, range->a, range->a, n->module).fn;
 
             assert(type_kind_eq(range->overload->node.type, TYPE_FN));
             const Type_Fn *fn_spec = range->overload->node.type.spec.fn;

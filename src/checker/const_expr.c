@@ -190,11 +190,30 @@ Const_Value eval_const_expr_atom(Compiler *c, Node_Atom *atom, bool ref, bool ca
     }
 }
 
+static Const_Value const_value_neg(Type type, Const_Value value) {
+    if (type_is_array(type)) {
+        value.as.array.data =
+            arena_clone(&default_arena, value.as.array.data, value.as.array.count * sizeof(*value.as.array.data));
+
+        for (size_t i = 0; i < value.as.array.count; i++) {
+            value.as.array.data[i] = const_value_neg(*value.as.array.element_type, value.as.array.data[i]);
+        }
+        return value;
+    }
+
+    if (type_is_float(type)) {
+        value.as.real = -value.as.real;
+        return value;
+    }
+
+    return const_value_int(int128_neg(value.as.integer));
+}
+
 Const_Value eval_const_expr_unary(Compiler *c, Node_Unary *unary, bool casting_untyped) {
     Node *n = (Node *) unary;
-    if (unary->overload) {
+    if (unary->overload.fn) {
         error_node(EK_ERROR, n, "Cannot call operator overload in compile time expressions");
-        error_node(EK_NOTE, (Node *) unary->overload->defined_as, "This is the overload used");
+        error_node(EK_NOTE, (Node *) unary->overload.fn->defined_as, "This is the overload used");
         exit(c, 1);
     }
 
@@ -205,12 +224,7 @@ Const_Value eval_const_expr_unary(Compiler *c, Node_Unary *unary, bool casting_u
     case TOKEN_SUB:
         value = eval_const_expr(c, unary->value, false, casting_untyped);
         unwrap_const_value_polymorph(&value);
-        if (type_is_float(n->type)) {
-            value.as.real = -value.as.real;
-            return value;
-        } else {
-            return const_value_int(int128_neg(value.as.integer));
-        }
+        return const_value_neg(unary->value->type, value);
 
     case TOKEN_MUL:
         value = eval_const_expr(c, unary->value, false, casting_untyped);
@@ -262,36 +276,285 @@ Const_Value eval_const_expr_unary(Compiler *c, Node_Unary *unary, bool casting_u
     }
 }
 
-static double my_fadd(double a, double b) {
-    return a + b;
+static Const_Value const_value_add(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary) {
+    unused(c);
+    if (type_is_array(type)) {
+        lhs.as.array.data =
+            arena_clone(&default_arena, lhs.as.array.data, lhs.as.array.count * sizeof(*lhs.as.array.data));
+
+        for (size_t i = 0; i < lhs.as.array.count; i++) {
+            lhs.as.array.data[i] =
+                const_value_add(c, *lhs.as.array.element_type, lhs.as.array.data[i], rhs.as.array.data[i], binary);
+        }
+        return lhs;
+    }
+
+    if (type_is_float(type)) {
+        lhs.as.real += rhs.as.real;
+        return lhs;
+    }
+
+    return const_value_int(int128_add(lhs.as.integer, rhs.as.integer, type_is_signed(type)));
 }
 
-static double my_fsub(double a, double b) {
-    return a - b;
+static Const_Value const_value_sub(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary) {
+    unused(c);
+    if (type_is_array(type)) {
+        lhs.as.array.data =
+            arena_clone(&default_arena, lhs.as.array.data, lhs.as.array.count * sizeof(*lhs.as.array.data));
+
+        for (size_t i = 0; i < lhs.as.array.count; i++) {
+            lhs.as.array.data[i] =
+                const_value_sub(c, *lhs.as.array.element_type, lhs.as.array.data[i], rhs.as.array.data[i], binary);
+        }
+        return lhs;
+    }
+
+    if (type_is_float(type)) {
+        lhs.as.real -= rhs.as.real;
+        return lhs;
+    }
+
+    return const_value_int(int128_sub(lhs.as.integer, rhs.as.integer, type_is_signed(type)));
 }
 
-static double my_fmul(double a, double b) {
-    return a * b;
+static Const_Value const_value_mul(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary) {
+    unused(c);
+    if (type_is_array(type)) {
+        lhs.as.array.data =
+            arena_clone(&default_arena, lhs.as.array.data, lhs.as.array.count * sizeof(*lhs.as.array.data));
+
+        for (size_t i = 0; i < lhs.as.array.count; i++) {
+            lhs.as.array.data[i] =
+                const_value_mul(c, *lhs.as.array.element_type, lhs.as.array.data[i], rhs.as.array.data[i], binary);
+        }
+        return lhs;
+    }
+
+    if (type_is_float(type)) {
+        lhs.as.real *= rhs.as.real;
+        return lhs;
+    }
+
+    return const_value_int(int128_mul(lhs.as.integer, rhs.as.integer, type_is_signed(type)));
 }
 
-static double my_fdiv(double a, double b) {
-    return a / b;
+static Const_Value const_value_div(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary) {
+    if (type_is_array(type)) {
+        lhs.as.array.data =
+            arena_clone(&default_arena, lhs.as.array.data, lhs.as.array.count * sizeof(*lhs.as.array.data));
+
+        for (size_t i = 0; i < lhs.as.array.count; i++) {
+            lhs.as.array.data[i] =
+                const_value_div(c, *lhs.as.array.element_type, lhs.as.array.data[i], rhs.as.array.data[i], binary);
+        }
+        return lhs;
+    }
+
+    if (type_is_float(type)) {
+        lhs.as.real /= rhs.as.real;
+        return lhs;
+    }
+
+    if (int128_is_zero(rhs.as.integer)) {
+        error_node(EK_ERROR, binary->rhs, "Cannot divide by zero");
+        exit(c, 1);
+    }
+
+    return const_value_int(int128_div(lhs.as.integer, rhs.as.integer, type_is_signed(type)));
 }
 
-static bool my_fgt(double a, double b) {
-    return a > b;
+static Const_Value const_value_mod(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary) {
+    if (type_is_array(type)) {
+        lhs.as.array.data =
+            arena_clone(&default_arena, lhs.as.array.data, lhs.as.array.count * sizeof(*lhs.as.array.data));
+
+        for (size_t i = 0; i < lhs.as.array.count; i++) {
+            lhs.as.array.data[i] =
+                const_value_mod(c, *lhs.as.array.element_type, lhs.as.array.data[i], rhs.as.array.data[i], binary);
+        }
+        return lhs;
+    }
+
+    if (type_is_float(type)) {
+        lhs.as.real = fmod(lhs.as.real, rhs.as.real);
+        return lhs;
+    }
+
+    if (int128_is_zero(rhs.as.integer)) {
+        error_node(EK_ERROR, binary->rhs, "Cannot divide by zero");
+        exit(c, 1);
+    }
+
+    return const_value_int(int128_mod(lhs.as.integer, rhs.as.integer, type_is_signed(type)));
 }
 
-static bool my_fge(double a, double b) {
-    return a >= b;
+static Const_Value const_value_shl(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary) {
+    unused(c);
+    if (type_is_array(type)) {
+        lhs.as.array.data =
+            arena_clone(&default_arena, lhs.as.array.data, lhs.as.array.count * sizeof(*lhs.as.array.data));
+
+        for (size_t i = 0; i < lhs.as.array.count; i++) {
+            lhs.as.array.data[i] =
+                const_value_shl(c, *lhs.as.array.element_type, lhs.as.array.data[i], rhs.as.array.data[i], binary);
+        }
+        return lhs;
+    }
+
+    return const_value_int(int128_shl(lhs.as.integer, rhs.as.integer, type_is_signed(type)));
 }
 
-static bool my_flt(double a, double b) {
-    return a < b;
+static Const_Value const_value_shr(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary) {
+    unused(c);
+    if (type_is_array(type)) {
+        lhs.as.array.data =
+            arena_clone(&default_arena, lhs.as.array.data, lhs.as.array.count * sizeof(*lhs.as.array.data));
+
+        for (size_t i = 0; i < lhs.as.array.count; i++) {
+            lhs.as.array.data[i] =
+                const_value_shr(c, *lhs.as.array.element_type, lhs.as.array.data[i], rhs.as.array.data[i], binary);
+        }
+        return lhs;
+    }
+
+    return const_value_int(int128_shr(lhs.as.integer, rhs.as.integer, type_is_signed(type)));
 }
 
-static bool my_fle(double a, double b) {
-    return a <= b;
+static Const_Value const_value_or(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary) {
+    unused(c);
+    if (type_is_array(type)) {
+        lhs.as.array.data =
+            arena_clone(&default_arena, lhs.as.array.data, lhs.as.array.count * sizeof(*lhs.as.array.data));
+
+        for (size_t i = 0; i < lhs.as.array.count; i++) {
+            lhs.as.array.data[i] =
+                const_value_or(c, *lhs.as.array.element_type, lhs.as.array.data[i], rhs.as.array.data[i], binary);
+        }
+        return lhs;
+    }
+
+    return const_value_int(int128_or(lhs.as.integer, rhs.as.integer, type_is_signed(type)));
+}
+
+static Const_Value const_value_and(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary) {
+    unused(c);
+    if (type_is_array(type)) {
+        lhs.as.array.data =
+            arena_clone(&default_arena, lhs.as.array.data, lhs.as.array.count * sizeof(*lhs.as.array.data));
+
+        for (size_t i = 0; i < lhs.as.array.count; i++) {
+            lhs.as.array.data[i] =
+                const_value_and(c, *lhs.as.array.element_type, lhs.as.array.data[i], rhs.as.array.data[i], binary);
+        }
+        return lhs;
+    }
+
+    return const_value_int(int128_and(lhs.as.integer, rhs.as.integer, type_is_signed(type)));
+}
+
+static Const_Value const_value_xor(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary) {
+    unused(c);
+    if (type_is_array(type)) {
+        lhs.as.array.data =
+            arena_clone(&default_arena, lhs.as.array.data, lhs.as.array.count * sizeof(*lhs.as.array.data));
+
+        for (size_t i = 0; i < lhs.as.array.count; i++) {
+            lhs.as.array.data[i] =
+                const_value_xor(c, *lhs.as.array.element_type, lhs.as.array.data[i], rhs.as.array.data[i], binary);
+        }
+        return lhs;
+    }
+
+    return const_value_int(int128_xor(lhs.as.integer, rhs.as.integer, type_is_signed(type)));
+}
+
+static Const_Value const_value_gt(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary) {
+    unused(c);
+    if (type_is_array(type)) {
+        for (size_t i = 0; i < lhs.as.array.count; i++) {
+            const Const_Value it =
+                const_value_gt(c, *lhs.as.array.element_type, lhs.as.array.data[i], rhs.as.array.data[i], binary);
+
+            if (int128_is_zero(it.as.integer)) {
+                return it;
+            }
+        }
+
+        return const_value_u64(true);
+    }
+
+    if (type_is_float(type)) {
+        return const_value_u64(lhs.as.real > rhs.as.real);
+    }
+
+    return const_value_u64(int128_gt(lhs.as.integer, rhs.as.integer, type_is_signed(type)));
+}
+
+static Const_Value const_value_ge(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary) {
+    unused(c);
+    if (type_is_array(type)) {
+        for (size_t i = 0; i < lhs.as.array.count; i++) {
+            const Const_Value it =
+                const_value_ge(c, *lhs.as.array.element_type, lhs.as.array.data[i], rhs.as.array.data[i], binary);
+
+            if (int128_is_zero(it.as.integer)) {
+                return it;
+            }
+        }
+
+        return const_value_u64(true);
+    }
+
+    if (type_is_float(type)) {
+        return const_value_u64(lhs.as.real >= rhs.as.real);
+    }
+
+    return const_value_u64(int128_ge(lhs.as.integer, rhs.as.integer, type_is_signed(type)));
+}
+
+static Const_Value const_value_lt(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary) {
+    unused(c);
+    if (type_is_array(type)) {
+        for (size_t i = 0; i < lhs.as.array.count; i++) {
+            const Const_Value it =
+                const_value_lt(c, *lhs.as.array.element_type, lhs.as.array.data[i], rhs.as.array.data[i], binary);
+
+            if (int128_is_zero(it.as.integer)) {
+                return it;
+            }
+        }
+
+        return const_value_u64(true);
+    }
+
+    if (type_is_float(type)) {
+        return const_value_u64(lhs.as.real < rhs.as.real);
+    }
+
+    return const_value_u64(int128_lt(lhs.as.integer, rhs.as.integer, type_is_signed(type)));
+}
+
+static Const_Value const_value_le(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary) {
+    unused(c);
+    if (type_is_array(type)) {
+        for (size_t i = 0; i < lhs.as.array.count; i++) {
+            const Const_Value it =
+                const_value_le(c, *lhs.as.array.element_type, lhs.as.array.data[i], rhs.as.array.data[i], binary);
+
+            if (int128_is_zero(it.as.integer)) {
+                return it;
+            }
+        }
+
+        return const_value_u64(true);
+    }
+
+    if (type_is_float(type)) {
+        return const_value_u64(lhs.as.real <= rhs.as.real);
+    }
+
+    return const_value_u64(int128_le(lhs.as.integer, rhs.as.integer, type_is_signed(type)));
 }
 
 Const_Value eval_const_expr_binary(Compiler *c, Node_Binary *binary, bool casting_untyped) {
@@ -333,86 +596,42 @@ Const_Value eval_const_expr_binary(Compiler *c, Node_Binary *binary, bool castin
         }
     }
 
-    if (binary->overload) {
+    if (binary->overload.fn) {
         error_node(EK_ERROR, n, "Cannot call operator overload in compile time expressions");
-        error_node(EK_NOTE, (Node *) binary->overload->defined_as, "This is the overload used");
+        error_node(EK_NOTE, (Node *) binary->overload.fn->defined_as, "This is the overload used");
         exit(c, 1);
     }
 
-    // Arithmetic operations
     {
-        typedef struct {
-            Int128 (*i)(Int128 lhs, Int128 rhs, bool is_signed);
-            double (*f)(double lhs, double rhs);
-        } Op;
+        typedef Const_Value (*Op)(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary);
 
         static_assert(COUNT_TOKENS == 95, "");
         static const Op ops[COUNT_TOKENS] = {
-            [TOKEN_ADD] = {.i = int128_add, .f = my_fadd},
-            [TOKEN_SUB] = {.i = int128_sub, .f = my_fsub},
-            [TOKEN_MUL] = {.i = int128_mul, .f = my_fmul},
-            [TOKEN_DIV] = {.i = int128_div, .f = my_fdiv},
-            [TOKEN_MOD] = {.i = int128_mod, .f = fmod},
+            [TOKEN_ADD] = const_value_add,
+            [TOKEN_SUB] = const_value_sub,
+            [TOKEN_MUL] = const_value_mul,
+            [TOKEN_DIV] = const_value_div,
+            [TOKEN_MOD] = const_value_mod,
 
-            [TOKEN_SHL] = {.i = int128_shl},
-            [TOKEN_SHR] = {.i = int128_shr},
-            [TOKEN_BOR] = {.i = int128_or},
-            [TOKEN_BAND] = {.i = int128_and},
-            [TOKEN_BXOR] = {.i = int128_xor},
+            [TOKEN_SHL] = const_value_shl,
+            [TOKEN_SHR] = const_value_shr,
+            [TOKEN_BOR] = const_value_or,
+            [TOKEN_BAND] = const_value_and,
+            [TOKEN_BXOR] = const_value_xor,
+
+            [TOKEN_GT] = const_value_gt,
+            [TOKEN_GE] = const_value_ge,
+            [TOKEN_LT] = const_value_lt,
+            [TOKEN_LE] = const_value_le,
         };
 
         const Op op = ops[n->token.kind];
-        if (type_is_float(binary->lhs->type) && op.f) {
+        if (op) {
             lhs = eval_const_expr(c, binary->lhs, false, casting_untyped);
             rhs = eval_const_expr(c, binary->rhs, false, casting_untyped);
             unwrap_const_value_polymorph(&lhs);
             unwrap_const_value_polymorph(&rhs);
-            return const_value_float(op.f(lhs.as.real, rhs.as.real));
-        }
-
-        if (op.i) {
-            lhs = eval_const_expr(c, binary->lhs, false, casting_untyped);
-            rhs = eval_const_expr(c, binary->rhs, false, casting_untyped);
-            unwrap_const_value_polymorph(&lhs);
-            unwrap_const_value_polymorph(&rhs);
-            if ((n->token.kind == TOKEN_DIV || n->token.kind == TOKEN_MOD) && int128_is_zero(rhs.as.integer)) {
-                error_node(EK_ERROR, binary->rhs, "Cannot divide by zero");
-                exit(c, 1);
-            }
-            return const_value_int(op.i(lhs.as.integer, rhs.as.integer, type_is_signed(n->type)));
-        }
-    }
-
-    // Arithmetic comparisons
-    {
-        typedef struct {
-            bool (*i)(Int128 lhs, Int128 rhs, bool is_signed);
-            bool (*f)(double lhs, double rhs);
-        } Op;
-
-        static_assert(COUNT_TOKENS == 95, "");
-        static const Op ops[COUNT_TOKENS] = {
-            [TOKEN_GT] = {.i = int128_gt, .f = my_fgt},
-            [TOKEN_GE] = {.i = int128_ge, .f = my_fge},
-            [TOKEN_LT] = {.i = int128_lt, .f = my_flt},
-            [TOKEN_LE] = {.i = int128_le, .f = my_fle},
-        };
-
-        const Op op = ops[n->token.kind];
-        if (type_is_float(binary->lhs->type) && op.f) {
-            lhs = eval_const_expr(c, binary->lhs, false, casting_untyped);
-            rhs = eval_const_expr(c, binary->rhs, false, casting_untyped);
-            unwrap_const_value_polymorph(&lhs);
-            unwrap_const_value_polymorph(&rhs);
-            return const_value_u64(op.f(lhs.as.real, rhs.as.real));
-        }
-
-        if (op.i) {
-            lhs = eval_const_expr(c, binary->lhs, false, casting_untyped);
-            rhs = eval_const_expr(c, binary->rhs, false, casting_untyped);
-            unwrap_const_value_polymorph(&lhs);
-            unwrap_const_value_polymorph(&rhs);
-            return const_value_u64(op.i(lhs.as.integer, rhs.as.integer, type_is_signed(n->type)));
+            return op(c, binary->lhs->type, lhs, rhs, binary);
         }
     }
 
@@ -576,7 +795,20 @@ Const_Value eval_const_expr_member(Compiler *c, Node_Member *member, bool castin
         return lhs.as.structt.fields[member->field_index];
 
     case CONST_VALUE_ARRAY:
-        if (member->field_index == 0) {
+        if (member->is_swizzle) {
+            if (n->token.sv.count == 1) {
+                return lhs.as.array.data[swizzle_index(*n->token.sv.data)];
+            }
+
+            Const_Value_Array array = {0};
+            array.count = n->token.sv.count;
+            array.data = arena_alloc(&default_arena, array.count * sizeof(*array.data));
+            array.element_type = n->type.spec.array.element;
+            for (size_t i = 0; i < array.count; i++) {
+                array.data[i] = lhs.as.array.data[swizzle_index(n->token.sv.data[i])];
+            }
+            return const_value_array(array);
+        } else if (member->field_index == 0) {
             error_node(EK_ERROR, n, "Cannot access pointers in constant expressions");
             exit(c, 1);
         } else if (member->field_index == 1) {
@@ -1212,6 +1444,21 @@ Const_Value eval_const_expr_impl(Compiler *c, Node *n, bool ref, bool casting_un
     }
 }
 
+static Const_Value splat_const_value(Const_Value value, Type from, Type to) {
+    if (!type_eq(from, *to.spec.array.element)) {
+        value = splat_const_value(value, from, *to.spec.array.element);
+    }
+
+    Const_Value_Array array = {0};
+    array.count = to.spec.array.count;
+    array.data = arena_alloc(&default_arena, array.count * sizeof(*array.data));
+    array.element_type = to.spec.array.element;
+    for (size_t i = 0; i < array.count; i++) {
+        array.data[i] = value;
+    }
+    return const_value_array(array);
+}
+
 Const_Value eval_const_expr(Compiler *c, Node *n, bool ref, bool casting_untyped) {
     Const_Value result = {0};
     if (!n) {
@@ -1226,42 +1473,42 @@ Const_Value eval_const_expr(Compiler *c, Node *n, bool ref, bool casting_untyped
     }
 
     result = eval_const_expr_impl(c, n, ref, casting_untyped);
-    if (n->auto_casts) {
-        n->type = n_type_save;
+    if (!n->auto_casts) {
+        return result;
+    }
+    n->type = n_type_save;
 
-        static_assert(COUNT_AUTO_CASTS == 6, "");
-        switch (n->auto_casts[0].kind) {
-        case AUTO_CAST_SAME:
-            // Pass
-            break;
+    Auto_Cast *auto_cast = &n->auto_casts[0];
+    static_assert(COUNT_AUTO_CASTS == 7, "");
+    switch (n->auto_casts[0].kind) {
+    case AUTO_CAST_SAME:
+        return result;
 
-        case AUTO_CAST_TO_TRAIT:
-            result = const_value_to_trait(n, &n->auto_casts[0].from, n->auto_casts[0].trait_impl, result);
-            break;
+    case AUTO_CAST_TO_TRAIT:
+        return const_value_to_trait(n, &auto_cast->from, auto_cast->trait_impl, result);
 
-        case AUTO_CAST_TO_UNION:
-            result = const_value_to_union(n->type, n->auto_casts[0].union_index, result);
-            break;
+    case AUTO_CAST_TO_UNION:
+        return const_value_to_union(n->type, auto_cast->union_index, result);
 
-        case AUTO_CAST_ARRAY_TO_SLICE:
-            assert(result.kind == CONST_VALUE_ARRAY);
-            result.as.array.is_slice = true;
-            break;
+    case AUTO_CAST_ARRAY_TO_SLICE:
+        assert(result.kind == CONST_VALUE_ARRAY);
+        result.as.array.is_slice = true;
+        return result;
 
-        case AUTO_CAST_DYNAMIC_ARRAY_TO_SLICE: {
-            assert(result.kind == CONST_VALUE_DYNAMIC_ARRAY);
-            Const_Value_Array array = {0};
-            array.element_type = result.as.dynamic_array;
-            array.is_slice = true;
-            result = const_value_array(array);
-        } break;
-
-        default:
-            unreachable();
-        }
+    case AUTO_CAST_DYNAMIC_ARRAY_TO_SLICE: {
+        assert(result.kind == CONST_VALUE_DYNAMIC_ARRAY);
+        Const_Value_Array array = {0};
+        array.element_type = result.as.dynamic_array;
+        array.is_slice = true;
+        return const_value_array(array);
     }
 
-    return result;
+    case AUTO_CAST_SPLAT:
+        return splat_const_value(result, auto_cast->from, auto_cast->to);
+
+    default:
+        unreachable();
+    }
 }
 
 // TODO: Make all errors "not constant at compile time" whenever relevant for consistency

@@ -64,6 +64,14 @@ LLVMValueRef compile_ptr_offset(Compiler *c, LLVMValueRef ptr, size_t offset);
 Typed_LLVM_Value compile_fn_to_typed_llvm_value(Compiler *c, Node_Fn *fn);
 void compile_panic(Compiler *c, Pos pos, Contract_Panic panic, LLVMValueRef v1, LLVMValueRef v2, LLVMValueRef v3);
 
+LLVMValueRef
+     compile_vector_load(Compiler *c, LLVMValueRef src, LLVMTypeRef element, size_t count, LLVMValueRef src_begin);
+void compile_vector_store(
+    Compiler *c, LLVMValueRef dst, LLVMValueRef src, LLVMTypeRef element, size_t count, LLVMValueRef dst_begin);
+
+LLVMValueRef
+compile_arith_op(Compiler *c, Type *type, LLVMValueRef a, LLVMValueRef b, Node *n, Operator op, Token_Kind token_kind);
+
 // Types ///////////////////////////////////////////////////////////////////////////////////////////
 LLVMTypeRef     compile_type(Compiler *c, Type *type);
 LLVMTypeRef     compile_fn_type(Compiler *c, Type type, ABI *abi);

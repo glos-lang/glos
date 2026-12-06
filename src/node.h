@@ -30,6 +30,12 @@ typedef struct {
 
 void nodes_push(Nodes *ns, Node *n);
 
+typedef struct {
+    Node_Fn *fn;
+    size_t   array_depth;
+    size_t   flat_array_count;
+} Operator;
+
 typedef DA(Node_Atom *) Local_Scope;
 typedef HT(SV, Node_Atom *) Global_Scope;
 
@@ -533,6 +539,7 @@ typedef enum {
     AUTO_CAST_TO_UNION,
     AUTO_CAST_ARRAY_TO_SLICE,
     AUTO_CAST_DYNAMIC_ARRAY_TO_SLICE,
+    AUTO_CAST_SPLAT,
     COUNT_AUTO_CASTS
 } Auto_Cast_Kind;
 
@@ -543,6 +550,7 @@ typedef struct {
     Type to;
 
     union {
+        size_t           splat_count;
         size_t           union_index;
         Type_Trait_Impl *trait_impl;
     };
@@ -694,7 +702,7 @@ typedef struct {
     // For things like sizeof(), typeof()
     Token end;
 
-    Node_Fn *overload;
+    Operator overload;
 } Node_Unary;
 
 typedef struct {
@@ -702,8 +710,8 @@ typedef struct {
     Node *lhs;
     Node *rhs;
 
-    Node_Fn  *overload;
-    Node_Fn **overloads;
+    Operator  overload;
+    Operator *overloads;
 
     Node *trait_check;
     Type *trait_check_type;
@@ -746,6 +754,7 @@ typedef struct {
 
     bool is_enum;
     bool is_trait;
+    bool is_swizzle;
 } Node_Member;
 
 typedef struct {
@@ -1138,7 +1147,7 @@ typedef struct {
     Node_Enum  *enumeration;
     Node_Trait *trait;
     Node_Union *unionn;
-    Node_Fn    *compare_overload;
+    Operator    compare_overload;
 
     bool is_expr_error_or_error_enum;
     bool is_expr_type_info;

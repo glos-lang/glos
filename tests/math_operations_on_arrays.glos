@@ -1,0 +1,109 @@
+main :: () {
+    // Integers
+    {
+        a := [4]s32 {2, 3, 4, 5}
+        println(a)
+
+        b := [4]s32 {2, 3, 4, 5}
+        println(b)
+
+        c := [4]s32 {3, 4, 5, 6}
+        println(c)
+
+        d := [4]s32 {1, 2, 3, 4}
+        println(d)
+
+        println()
+        println(a + b)
+        println(a - d)
+        println(a * b)
+        println(a / b)
+        println(a % d)
+        println(-a)
+
+        println()
+        println(a > b)
+        println(a > c)
+        println(a > d)
+
+        println()
+        println(a >= b)
+        println(a >= c)
+        println(a >= d)
+
+        println()
+        println(a < b)
+        println(a < c)
+        println(a < d)
+
+        println()
+        println(a <= b)
+        println(a <= c)
+        println(a <= d)
+
+        println()
+        println(a == b)
+        println(a == c)
+        println(a == d)
+
+        println()
+        println(a != b)
+        println(a != c)
+        println(a != d)
+    }
+
+    println()
+
+    // Floats
+    {
+        a := [4]f32 {2.2, 3.3, 4.4, 5.5}
+        println(a)
+
+        b := [4]f32 {2.2, 3.3, 4.4, 5.5}
+        println(b)
+
+        c := [4]f32 {3.3, 4.4, 5.5, 6.6}
+        println(c)
+
+        d := [4]f32 {1.1, 2.2, 3.3, 4.4}
+        println(d)
+
+        println()
+        println(a + b)
+        println(a - d)
+        println(a * b)
+        println(a / b)
+        println(a % d)
+        println(-a)
+
+        println()
+        println(a > b)
+        println(a > c)
+        println(a > d)
+
+        println()
+        println(a >= b)
+        println(a >= c)
+        println(a >= d)
+
+        println()
+        println(a < b)
+        println(a < c)
+        println(a < d)
+
+        println()
+        println(a <= b)
+        println(a <= c)
+        println(a <= d)
+
+        println()
+        println(a == b)
+        println(a == c)
+        println(a == d)
+
+        println()
+        println(a != b)
+        println(a != c)
+        println(a != d)
+    }
+}

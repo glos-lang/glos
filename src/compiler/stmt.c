@@ -1,4 +1,3 @@
-#include "../error.h"
 #include "compiler.h"
 #include <stddef.h>
 
@@ -619,8 +618,9 @@ void compile_stmt_switch(Compiler *c, Node_Switch *sw) {
     LLVMValueRef expr = compile_expr(c, sw->expr, false);
 
     bool chain = false;
-    bool floating = false;
-    if (sw->trait) {
+    if (sw->compare_overload.array_depth) {
+        chain = true;
+    } else if (sw->trait) {
         expr = undo_load(expr);
         expr = LLVMBuildLoad2(c->llvm_builder, ptr_type, expr, "");
         chain = true;
@@ -630,11 +630,10 @@ void compile_stmt_switch(Compiler *c, Node_Switch *sw) {
     } else if (sw->is_expr_error_or_error_enum) {
         expr =
             LLVMBuildLShr(c->llvm_builder, expr, LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), 32, true), "");
-    } else if (type_is_pointer(sw->expr->type) || sw->is_expr_type_info || sw->compare_overload) {
+    } else if (type_is_pointer(sw->expr->type) || sw->is_expr_type_info || sw->compare_overload.fn) {
         chain = true;
     } else if (type_is_float(sw->expr->type)) {
         chain = true;
-        floating = true;
     }
 
     if (chain) {
@@ -652,44 +651,18 @@ void compile_stmt_switch(Compiler *c, Node_Switch *sw) {
                 set_debug_pos(c, pred->token.pos);
 
                 LLVMValueRef value = compile_const_value(c, sw->preds[iota++].value, sw->expr->type);
-                LLVMValueRef match = NULL;
-                if (sw->compare_overload) {
-                    const void *checkpoint = arena_alloc(&temp_arena, 0);
+                LLVMValueRef expr_load_ptr = NULL;
+                if ((sw->compare_overload.fn || sw->compare_overload.array_depth) && type_is_compound(sw->expr->type)) {
+                    expr_load_ptr = get_load_ptr(expr);
+                    value = LLVMBuildLoad2(
+                        c->llvm_builder, LLVMTypeOf(value), compile_const_value_into_memory(c, value), "");
+                }
 
-                    Typed_LLVM_Value fn = {0};
-                    fn.value = compile_fn(c, sw->compare_overload);
-                    fn.type = &sw->compare_overload->node.type;
-
-                    const Type_Fn    *fn_spec = fn.type->spec.fn;
-                    Typed_LLVM_Value *args = arena_alloc(&temp_arena, fn_spec->args_count * sizeof(*args));
-
-                    args[0].value = expr;
-                    args[0].type = &fn_spec->args[0].type;
-
-                    LLVMValueRef expr_load_ptr = NULL;
-                    if (type_is_compound(sw->expr->type)) {
-                        expr_load_ptr = get_load_ptr(expr);
-                        value = LLVMBuildLoad2(
-                            c->llvm_builder, LLVMTypeOf(value), compile_const_value_into_memory(c, value), "");
-                    }
-
-                    args[1].value = value;
-                    args[1].type = &fn_spec->args[1].type;
-
-                    compile_optional_arguments(c, args, fn_spec, get_leftmost_token_of_node(pred).pos);
-                    LLVMValueRef result = compile_call(c, fn, args, fn_spec->args_count, false);
-
-                    arena_reset(&temp_arena, checkpoint);
-                    match = LLVMBuildICmp(c->llvm_builder, LLVMIntEQ, result, LLVMConstNull(LLVMTypeOf(result)), "");
-
-                    if (expr_load_ptr) {
-                        // The call compilation erased this load
-                        expr = LLVMBuildLoad2(c->llvm_builder, sw->expr->type.llvm, expr_load_ptr, "");
-                    }
-                } else if (floating) {
-                    match = LLVMBuildFCmp(c->llvm_builder, LLVMRealOEQ, expr, value, "");
-                } else {
-                    match = LLVMBuildICmp(c->llvm_builder, LLVMIntEQ, expr, value, "");
+                LLVMValueRef match =
+                    compile_arith_op(c, &sw->expr->type, expr, value, n, sw->compare_overload, TOKEN_EQ);
+                if (expr_load_ptr) {
+                    // The call compilation erased this load
+                    expr = LLVMBuildLoad2(c->llvm_builder, sw->expr->type.llvm, expr_load_ptr, "");
                 }
 
                 LLVMBasicBlockRef next = LLVMAppendBasicBlockInContext(c->llvm_context, c->llvm_fn, "");
