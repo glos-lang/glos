@@ -1,0 +1,40 @@
+Vector :: struct {
+    x, y: f32
+}
+
+operator <=> :: (this: Vector, that: Vector) -> Equivalence {
+    return if this.x == that.x && this.y == that.y then .EQ else .NE
+}
+
+A := Vector {34.5, 210.0}
+B := Vector {69.0, 420.0}
+
+main :: () {
+    if ([?]s64 {1, 1}) == {
+    case ({1, 1})
+        println("1, 1")
+
+    case ({1, 2})
+        println("1, 2")
+
+    case ({2, 1})
+        println("2, 1")
+
+    case ({2, 2})
+        println("2, 2")
+    }
+
+    if ([?]Vector {A, B}) == {
+    case ({A, A})
+        println("A, A")
+
+    case ({A, B})
+        println("A, B")
+
+    case ({B, A})
+        println("B, A")
+
+    case ({B, B})
+        println("B, B")
+    }
+}
