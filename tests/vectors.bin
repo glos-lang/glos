@@ -1,0 +1,76 @@
+EXIT 0
+STDOUT 560
+{2, 3, 4, 5}
+{2, 3, 4, 5}
+{3, 4, 5, 6}
+{1, 2, 3, 4}
+
+{4, 6, 8, 10}
+{1, 1, 1, 1}
+{4, 9, 16, 25}
+{1, 1, 1, 1}
+{0, 1, 1, 1}
+{-2, -3, -4, -5}
+
+false
+false
+true
+
+true
+false
+true
+
+false
+true
+false
+
+true
+true
+false
+
+true
+false
+false
+
+false
+true
+true
+
+{2.2, 3.3, 4.4, 5.5}
+{2.2, 3.3, 4.4, 5.5}
+{3.3, 4.4, 5.5, 6.6}
+{1.1, 2.2, 3.3, 4.4}
+
+{4.4, 6.6, 8.8, 11}
+{1.1, 1.1, 1.1, 1.1}
+{4.84, 10.89, 19.36, 30.25}
+{1, 1, 1, 1}
+{0, 1.1, 1.1, 1.1}
+{-2.2, -3.3, -4.4, -5.5}
+
+false
+false
+true
+
+true
+false
+true
+
+false
+true
+false
+
+true
+true
+false
+
+true
+false
+false
+
+false
+true
+true
+
+STDERR 0
+

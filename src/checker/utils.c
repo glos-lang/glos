@@ -23,6 +23,10 @@ i64 i64_from_int128(Compiler *c, Node *n, Int128 x, bool min_zero, const char *l
     return x.low;
 }
 
+bool type_is_array(Type type) {
+    return !type.ref && type_kind_eq(type, TYPE_ARRAY);
+}
+
 bool type_is_trait(Type type) {
     return !type.ref && type_kind_eq(type, TYPE_TRAIT);
 }

@@ -630,12 +630,14 @@ void compile_stmt_switch(Compiler *c, Node_Switch *sw) {
     } else if (sw->is_expr_error_or_error_enum) {
         expr =
             LLVMBuildLShr(c->llvm_builder, expr, LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), 32, true), "");
-    } else if (type_is_pointer(sw->expr->type) || sw->is_expr_type_info || sw->compare_overload) {
+    } else if (type_is_pointer(sw->expr->type) || sw->is_expr_type_info || sw->compare_overload.fn) {
         chain = true;
     } else if (type_is_float(sw->expr->type)) {
         chain = true;
         floating = true;
     }
+
+    if (sw->compare_overload.array_depth) todo(); // @arrayop
 
     if (chain) {
         LLVMBasicBlockRef end = LLVMAppendBasicBlockInContext(c->llvm_context, c->llvm_fn, "");
@@ -653,12 +655,12 @@ void compile_stmt_switch(Compiler *c, Node_Switch *sw) {
 
                 LLVMValueRef value = compile_const_value(c, sw->preds[iota++].value, sw->expr->type);
                 LLVMValueRef match = NULL;
-                if (sw->compare_overload) {
+                if (sw->compare_overload.fn) {
                     const void *checkpoint = arena_alloc(&temp_arena, 0);
 
                     Typed_LLVM_Value fn = {0};
-                    fn.value = compile_fn(c, sw->compare_overload);
-                    fn.type = &sw->compare_overload->node.type;
+                    fn.value = compile_fn(c, sw->compare_overload.fn);
+                    fn.type = &sw->compare_overload.fn->node.type;
 
                     const Type_Fn    *fn_spec = fn.type->spec.fn;
                     Typed_LLVM_Value *args = arena_alloc(&temp_arena, fn_spec->args_count * sizeof(*args));

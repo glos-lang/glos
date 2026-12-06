@@ -30,6 +30,12 @@ typedef struct {
 
 void nodes_push(Nodes *ns, Node *n);
 
+typedef struct {
+    Node_Fn *fn;
+    size_t   array_depth;
+    size_t   flat_array_count;
+} Operator;
+
 typedef DA(Node_Atom *) Local_Scope;
 typedef HT(SV, Node_Atom *) Global_Scope;
 
@@ -694,7 +700,7 @@ typedef struct {
     // For things like sizeof(), typeof()
     Token end;
 
-    Node_Fn *overload;
+    Operator overload;
 } Node_Unary;
 
 typedef struct {
@@ -702,8 +708,8 @@ typedef struct {
     Node *lhs;
     Node *rhs;
 
-    Node_Fn  *overload;
-    Node_Fn **overloads;
+    Operator  overload;
+    Operator *overloads;
 
     Node *trait_check;
     Type *trait_check_type;
@@ -1138,7 +1144,7 @@ typedef struct {
     Node_Enum  *enumeration;
     Node_Trait *trait;
     Node_Union *unionn;
-    Node_Fn    *compare_overload;
+    Operator    compare_overload;
 
     bool is_expr_error_or_error_enum;
     bool is_expr_type_info;

@@ -211,6 +211,9 @@ typedef struct {
     //     allocator: Allocator
     // }
     LLVMTypeRef llvm_dynamic_array_or_map_type;
+
+    // llvm.vector.reduce.and
+    unsigned int llvm_vector_reduce_and_intrinsic;
 } Compiler;
 
 size_t compile_sizeof(Compiler *c, Type *type);

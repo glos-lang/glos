@@ -727,6 +727,415 @@ LLVMValueRef compile_expr_throw(Compiler *c, Node_Throw *throw, bool ref) {
     return NULL;
 }
 
+typedef struct {
+    LLVMValueRef (*i)(LLVMBuilderRef, LLVMValueRef, LLVMValueRef, const char *);
+    LLVMValueRef (*u)(LLVMBuilderRef, LLVMValueRef, LLVMValueRef, const char *);
+    LLVMValueRef (*f)(LLVMBuilderRef, LLVMValueRef, LLVMValueRef, const char *);
+} Binary_Op;
+
+typedef struct {
+    LLVMIntPredicate  i;
+    LLVMIntPredicate  u;
+    LLVMRealPredicate f;
+} Binary_Cmp;
+
+static LLVMValueRef
+compile_vector_load(Compiler *c, LLVMValueRef src, LLVMTypeRef element, size_t count, LLVMValueRef src_begin) //
+{
+    LLVMTypeRef vector = LLVMVectorType(element, count);
+    if (LLVMIsAAllocaInst(src_begin) || (LLVMIsAGlobalVariable(src_begin) && !LLVMIsDeclaration(src_begin))) {
+        LLVMSetAlignment(src_begin, LLVMABIAlignmentOfType(c->llvm_target_data, vector));
+        return LLVMBuildLoad2(c->llvm_builder, vector, src, "");
+    }
+
+    src = LLVMBuildLoad2(c->llvm_builder, LLVMArrayType(element, count), src, "");
+    LLVMValueRef dst = LLVMConstNull(vector);
+    LLVMTypeRef  i64 = LLVMInt64TypeInContext(c->llvm_context);
+    for (size_t i = 0; i < count; i++) {
+        dst = LLVMBuildInsertElement(
+            c->llvm_builder, dst, LLVMBuildExtractValue(c->llvm_builder, src, i, ""), LLVMConstInt(i64, i, true), "");
+    }
+    return dst;
+}
+
+static void compile_vector_store(
+    Compiler *c, LLVMValueRef dst, LLVMValueRef src, LLVMTypeRef element, size_t count, LLVMValueRef dst_begin) //
+{
+    if (LLVMIsAAllocaInst(dst_begin) || (LLVMIsAGlobalVariable(dst_begin) && !LLVMIsDeclaration(dst_begin))) {
+        LLVMSetAlignment(dst_begin, LLVMABIAlignmentOfType(c->llvm_target_data, LLVMTypeOf(src)));
+        LLVMBuildStore(c->llvm_builder, src, dst);
+        return;
+    }
+
+    LLVMTypeRef i64 = LLVMInt64TypeInContext(c->llvm_context);
+    for (size_t i = 0; i < count; i++) {
+        LLVMValueRef it_src = LLVMBuildExtractElement(c->llvm_builder, src, LLVMConstInt(i64, i, true), "");
+        LLVMValueRef it_dst = dst;
+        if (i) {
+            LLVMValueRef indices[] = {LLVMConstInt(i64, i, true)};
+            it_dst = LLVMBuildGEP2(c->llvm_builder, element, it_dst, indices, len(indices), "");
+        }
+        LLVMBuildStore(c->llvm_builder, it_src, it_dst);
+    }
+}
+
+static LLVMValueRef compile_arith_op_for_array_element(
+    Compiler     *c,
+    LLVMValueRef  a,
+    LLVMValueRef  b,
+    LLVMValueRef  iota,
+    size_t        iota_elements,
+    size_t        iota_window,
+    Type         *element,
+    Operator      op,
+    Binary_Op     bop,
+    Binary_Cmp    bcmp,
+    LLVMValueRef *result,
+    Node         *n) //
+{
+    LLVMValueRef iota_result = NULL;
+
+    LLVMValueRef iota_a = a;
+    if (op.flat_array_count > iota_window) {
+        iota_a = LLVMBuildGEP2(c->llvm_builder, element->llvm, iota_a, &iota, 1, "");
+    }
+
+    if (op.fn) {
+        iota_a = LLVMBuildLoad2(c->llvm_builder, LLVMArrayType(element->llvm, iota_elements), iota_a, "");
+    } else {
+        iota_a = compile_vector_load(c, iota_a, element->llvm, iota_elements, a);
+    }
+
+    if (b) {
+        LLVMValueRef iota_b = b;
+        if (op.flat_array_count > iota_window) {
+            iota_b = LLVMBuildGEP2(c->llvm_builder, element->llvm, iota_b, &iota, 1, "");
+        }
+
+        if (op.fn) {
+            iota_b = LLVMBuildLoad2(c->llvm_builder, LLVMArrayType(element->llvm, iota_elements), iota_b, "");
+        } else {
+            iota_b = compile_vector_load(c, iota_b, element->llvm, iota_elements, b);
+        }
+
+        if (op.fn) {
+            const void *checkpoint = arena_alloc(&temp_arena, 0);
+
+            Typed_LLVM_Value fn = {0};
+            fn.value = compile_fn(c, op.fn);
+            fn.type = &op.fn->node.type;
+
+            const Type_Fn    *fn_spec = fn.type->spec.fn;
+            Typed_LLVM_Value *args = arena_alloc(&temp_arena, fn_spec->args_count * sizeof(*args));
+
+            args[0].value = iota_a;
+            args[0].type = &fn_spec->args[0].type;
+
+            args[1].value = iota_b;
+            args[1].type = &fn_spec->args[1].type;
+
+            set_debug_pos(c, n->token.pos);
+            compile_optional_arguments(c, args, fn_spec, get_leftmost_token_of_node(n).pos);
+            iota_result = compile_call(c, fn, args, fn_spec->args_count, false);
+            arena_reset(&temp_arena, checkpoint);
+
+            if (bcmp.i) {
+                iota_result =
+                    LLVMBuildICmp(c->llvm_builder, bcmp.i, iota_result, LLVMConstNull(LLVMTypeOf(iota_result)), "");
+            }
+        } else if (bop.i) {
+            if (type_is_float(*element)) {
+                iota_result = bop.f(c->llvm_builder, iota_a, iota_b, "");
+            } else if (bop.u && !type_is_signed(*element)) {
+                iota_result = bop.u(c->llvm_builder, iota_a, iota_b, "");
+            } else {
+                iota_result = bop.i(c->llvm_builder, iota_a, iota_b, "");
+            }
+        } else if (bcmp.i) {
+            if (type_is_float(*element)) {
+                iota_result = LLVMBuildFCmp(c->llvm_builder, bcmp.f, iota_a, iota_b, "");
+            } else if (bcmp.u && !type_is_signed(*element)) {
+                iota_result = LLVMBuildICmp(c->llvm_builder, bcmp.u, iota_a, iota_b, "");
+            } else {
+                iota_result = LLVMBuildICmp(c->llvm_builder, bcmp.i, iota_a, iota_b, "");
+            }
+
+            if (!c->llvm_vector_reduce_and_intrinsic) {
+                c->llvm_vector_reduce_and_intrinsic =
+                    LLVMLookupIntrinsicID("llvm.vector.reduce.and", strlen("llvm.vector.reduce.and"));
+            }
+
+            LLVMTypeRef arg_types[] = {
+                LLVMVectorType(LLVMInt1TypeInContext(c->llvm_context), iota_elements),
+            };
+            LLVMValueRef fn_value = LLVMGetIntrinsicDeclaration(
+                c->llvm_module, c->llvm_vector_reduce_and_intrinsic, arg_types, len(arg_types));
+            LLVMTypeRef fn_type = LLVMGlobalGetValueType(fn_value);
+
+            LLVMValueRef arg_values[] = {iota_result};
+            iota_result = LLVMBuildCall2(c->llvm_builder, fn_type, fn_value, arg_values, len(arg_values), "");
+        } else {
+            unreachable();
+        }
+    } else {
+        assert(n->token.kind == TOKEN_SUB);
+        if (op.fn) {
+            const void *checkpoint = arena_alloc(&temp_arena, 0);
+
+            Typed_LLVM_Value fn = {0};
+            fn.value = compile_fn(c, op.fn);
+            fn.type = &op.fn->node.type;
+
+            const Type_Fn    *fn_spec = fn.type->spec.fn;
+            Typed_LLVM_Value *args = arena_alloc(&temp_arena, fn_spec->args_count * sizeof(*args));
+
+            args[0].type = &fn_spec->args[0].type;
+            args[0].value = compile_alloca(c, args[0].type->llvm);
+            LLVMBuildStore(c->llvm_builder, LLVMConstNull(args[0].type->llvm), args[0].value);
+            args[0].value = LLVMBuildLoad2(c->llvm_builder, args[0].type->llvm, args[0].value, "");
+
+            args[1].type = &fn_spec->args[1].type;
+            args[1].value = iota_a;
+
+            set_debug_pos(c, n->token.pos);
+            compile_optional_arguments(c, args, fn_spec, get_leftmost_token_of_node(n).pos);
+            iota_result = compile_call(c, fn, args, fn_spec->args_count, false);
+            arena_reset(&temp_arena, checkpoint);
+        } else if (type_is_float(*element)) {
+            iota_result = LLVMBuildFNeg(c->llvm_builder, iota_a, "");
+        } else {
+            iota_result = LLVMBuildNeg(c->llvm_builder, iota_a, "");
+        }
+    }
+
+    if (bop.i) {
+        LLVMValueRef iota_store = *result;
+        if (op.flat_array_count > iota_window) {
+            iota_store = LLVMBuildGEP2(c->llvm_builder, element->llvm, iota_store, &iota, 1, "");
+        }
+
+        if (op.fn) {
+            LLVMBuildStore(c->llvm_builder, iota_result, iota_store);
+        } else {
+            compile_vector_store(c, iota_store, iota_result, element->llvm, iota_elements, *result);
+        }
+    } else if (bcmp.i) {
+        *result = LLVMBuildAnd(c->llvm_builder, *result, iota_result, "");
+    } else {
+        unreachable();
+    }
+
+    return iota_result;
+}
+
+static LLVMValueRef compile_arith_op(Compiler *c, Type *type, LLVMValueRef a, LLVMValueRef b, Node *n, Operator op) {
+    static_assert(COUNT_TOKENS == 95, "");
+    static const Binary_Op bops[COUNT_TOKENS] = {
+        [TOKEN_ADD] = {.i = LLVMBuildAdd, .f = LLVMBuildFAdd},
+        [TOKEN_SUB] = {.i = LLVMBuildSub, .f = LLVMBuildFSub},
+        [TOKEN_MUL] = {.i = LLVMBuildMul, .f = LLVMBuildFMul},
+        [TOKEN_DIV] = {.i = LLVMBuildSDiv, .u = LLVMBuildUDiv, .f = LLVMBuildFDiv},
+        [TOKEN_MOD] = {.i = LLVMBuildSRem, .u = LLVMBuildURem, .f = LLVMBuildFRem},
+
+        [TOKEN_ADD_SET] = {.i = LLVMBuildAdd, .f = LLVMBuildFAdd},
+        [TOKEN_SUB_SET] = {.i = LLVMBuildSub, .f = LLVMBuildFSub},
+        [TOKEN_MUL_SET] = {.i = LLVMBuildMul, .f = LLVMBuildFMul},
+        [TOKEN_DIV_SET] = {.i = LLVMBuildSDiv, .u = LLVMBuildUDiv, .f = LLVMBuildFDiv},
+        [TOKEN_MOD_SET] = {.i = LLVMBuildSRem, .u = LLVMBuildURem, .f = LLVMBuildFRem},
+
+        [TOKEN_SHL] = {.i = LLVMBuildShl},
+        [TOKEN_SHR] = {.i = LLVMBuildAShr, .u = LLVMBuildLShr},
+        [TOKEN_BOR] = {.i = LLVMBuildOr},
+        [TOKEN_BAND] = {.i = LLVMBuildAnd},
+        [TOKEN_BXOR] = {.i = LLVMBuildXor},
+
+        [TOKEN_SHL_SET] = {.i = LLVMBuildShl},
+        [TOKEN_SHR_SET] = {.i = LLVMBuildAShr, .u = LLVMBuildLShr},
+        [TOKEN_BOR_SET] = {.i = LLVMBuildOr},
+        [TOKEN_BAND_SET] = {.i = LLVMBuildAnd},
+        [TOKEN_BXOR_SET] = {.i = LLVMBuildXor},
+
+    };
+
+    static_assert(COUNT_TOKENS == 95, "");
+    static const Binary_Cmp bcmps[COUNT_TOKENS] = {
+        [TOKEN_GT] = {.i = LLVMIntSGT, .u = LLVMIntUGT, .f = LLVMRealOGT},
+        [TOKEN_GE] = {.i = LLVMIntSGE, .u = LLVMIntUGE, .f = LLVMRealOGE},
+        [TOKEN_LT] = {.i = LLVMIntSLT, .u = LLVMIntULT, .f = LLVMRealOLT},
+        [TOKEN_LE] = {.i = LLVMIntSLE, .u = LLVMIntULE, .f = LLVMRealOLE},
+        [TOKEN_EQ] = {.i = LLVMIntEQ, .f = LLVMRealOEQ},
+        [TOKEN_NE] = {.i = LLVMIntNE, .f = LLVMRealUNE}, // Usually the convention in languages like C/C++/Rust/...
+        [TOKEN_LXOR] = {.i = LLVMIntNE},
+    };
+
+    const Binary_Op  bop = bops[n->token.kind];
+    const Binary_Cmp bcmp = bcmps[n->token.kind];
+
+    LLVMTypeRef i64 = LLVMInt64TypeInContext(c->llvm_context);
+    if (op.array_depth) {
+        Type *element = type;
+        for (size_t i = 0; i < op.array_depth; i++) {
+            assert(element->kind == TYPE_ARRAY);
+            element = element->spec.array.element;
+        }
+        compile_type(c, element);
+
+        size_t iota_window = 1;
+        if (!op.fn) {
+            // 256-bit (32 byte) vector arithmetics is supported on most 64-bit processors.
+            iota_window = 32 / LLVMABISizeOfType(c->llvm_target_data, element->llvm);
+        }
+
+        a = undo_load(a);
+        if (b) {
+            b = undo_load(b);
+        }
+
+        LLVMValueRef result = NULL;
+        if (bcmp.i) {
+            bool init = true;
+            if (!op.flat_array_count && (n->token.kind == TOKEN_GT || n->token.kind == TOKEN_LT)) {
+                init = false;
+            }
+            result = LLVMConstInt(LLVMInt1TypeInContext(c->llvm_context), init, true);
+        } else {
+            result = compile_alloca(c, n->type.llvm);
+        }
+
+        if (op.flat_array_count) {
+            LLVMValueRef      iota = NULL;
+            LLVMBasicBlockRef exit_block = NULL;
+            LLVMBasicBlockRef entry_block = NULL;
+            LLVMBasicBlockRef header_block = NULL;
+
+            if (op.flat_array_count > iota_window) {
+                exit_block = LLVMAppendBasicBlockInContext(c->llvm_context, c->llvm_fn, "");
+                entry_block = LLVMGetInsertBlock(c->llvm_builder);
+                header_block = LLVMAppendBasicBlockInContext(c->llvm_context, c->llvm_fn, "");
+
+                LLVMBuildBr(c->llvm_builder, header_block);
+                LLVMPositionBuilderAtEnd(c->llvm_builder, header_block);
+                iota = LLVMBuildPhi(c->llvm_builder, i64, "");
+            } else {
+                iota = LLVMConstInt(i64, 0, true);
+            }
+
+            LLVMValueRef iota_result = compile_arith_op_for_array_element(
+                c, a, b, iota, min(op.flat_array_count, iota_window), iota_window, element, op, bop, bcmp, &result, n);
+
+            if (op.flat_array_count > iota_window) {
+                LLVMValueRef iota_next = LLVMBuildAdd(c->llvm_builder, iota, LLVMConstInt(i64, iota_window, true), "");
+                LLVMValueRef condition = LLVMBuildICmp(
+                    c->llvm_builder, LLVMIntSLT, iota_next, LLVMConstInt(i64, op.flat_array_count, true), "");
+
+                // Short-circuit if the comparison became false
+                if (bcmp.i) {
+                    condition = LLVMBuildAnd(c->llvm_builder, condition, iota_result, "");
+                }
+
+                LLVMBasicBlockRef condition_block = LLVMGetInsertBlock(c->llvm_builder);
+                LLVMBuildCondBr(c->llvm_builder, condition, header_block, exit_block);
+
+                LLVMValueRef      phi_values[] = {LLVMConstInt(i64, 0, true), iota_next};
+                LLVMBasicBlockRef phi_blocks[] = {entry_block, condition_block};
+                LLVMAddIncoming(iota, phi_values, phi_blocks, 2);
+
+                LLVMPositionBuilderAtEnd(c->llvm_builder, exit_block);
+            }
+
+            if (op.flat_array_count > iota_window && op.flat_array_count % iota_window) {
+                compile_arith_op_for_array_element(
+                    c, a, b, iota, op.flat_array_count % iota_window, iota_window, element, op, bop, bcmp, &result, n);
+            }
+        }
+
+        return bcmp.i ? result : LLVMBuildLoad2(c->llvm_builder, n->type.llvm, result, "");
+    }
+
+    if (op.fn) {
+        const void *checkpoint = arena_alloc(&temp_arena, 0);
+
+        Typed_LLVM_Value fn = {0};
+        fn.value = compile_fn(c, op.fn);
+        fn.type = &op.fn->node.type;
+
+        const Type_Fn    *fn_spec = fn.type->spec.fn;
+        Typed_LLVM_Value *args = arena_alloc(&temp_arena, fn_spec->args_count * sizeof(*args));
+
+        if (b) {
+            args[0].value = a;
+            args[0].type = &fn_spec->args[0].type;
+
+            args[1].value = b;
+            args[1].type = &fn_spec->args[1].type;
+        } else {
+            args[0].type = &fn_spec->args[0].type;
+            args[0].value = compile_alloca(c, args[0].type->llvm);
+            LLVMBuildStore(c->llvm_builder, LLVMConstNull(args[0].type->llvm), args[0].value);
+            args[0].value = LLVMBuildLoad2(c->llvm_builder, args[0].type->llvm, args[0].value, "");
+
+            args[1].type = &fn_spec->args[1].type;
+            args[1].value = a;
+        }
+
+        set_debug_pos(c, n->token.pos);
+        compile_optional_arguments(c, args, fn_spec, get_leftmost_token_of_node(n).pos);
+        LLVMValueRef result = compile_call(c, fn, args, fn_spec->args_count, false);
+        arena_reset(&temp_arena, checkpoint);
+        if (bcmp.i) {
+            return LLVMBuildICmp(c->llvm_builder, bcmp.i, result, LLVMConstNull(LLVMTypeOf(result)), "");
+        }
+        return result;
+    }
+
+    if (bop.i) {
+        if (!b) {
+            if (type_is_float(*type)) {
+                return LLVMBuildFNeg(c->llvm_builder, a, "");
+            } else {
+                return LLVMBuildNeg(c->llvm_builder, a, "");
+            }
+        }
+
+        if (type_is_float(*type)) {
+            return bop.f(c->llvm_builder, a, b, "");
+        }
+
+        const bool is_pointer_arithmetic = type_is_pointer(*type) || type->kind == TYPE_FN;
+        if (is_pointer_arithmetic) {
+            a = LLVMBuildPtrToInt(c->llvm_builder, a, i64, "");
+            b = LLVMBuildPtrToInt(c->llvm_builder, b, i64, "");
+        }
+        set_debug_pos(c, n->token.pos);
+
+        LLVMValueRef result = NULL;
+        if (bop.u && !type_is_signed(*type)) {
+            result = bop.u(c->llvm_builder, a, b, "");
+        } else {
+            result = bop.i(c->llvm_builder, a, b, "");
+        }
+
+        if (is_pointer_arithmetic) {
+            result = LLVMBuildIntToPtr(c->llvm_builder, result, type->llvm, "");
+        }
+        return result;
+    }
+
+    if (bcmp.i) {
+        if (type_is_float(*type)) {
+            return LLVMBuildFCmp(c->llvm_builder, bcmp.f, a, b, "");
+        }
+
+        if (bcmp.u && !type_is_signed(*type)) {
+            return LLVMBuildICmp(c->llvm_builder, bcmp.u, a, b, "");
+        } else {
+            return LLVMBuildICmp(c->llvm_builder, bcmp.i, a, b, "");
+        }
+    }
+
+    return NULL;
+}
+
 LLVMValueRef compile_expr_unary(Compiler *c, Node_Unary *unary, bool ref) {
     Node *n = (Node *) unary;
 
@@ -736,36 +1145,7 @@ LLVMValueRef compile_expr_unary(Compiler *c, Node_Unary *unary, bool ref) {
     case TOKEN_SUB:
         value = compile_expr(c, unary->value, false);
         set_debug_pos(c, n->token.pos);
-
-        if (unary->overload) {
-            const void *checkpoint = arena_alloc(&temp_arena, 0);
-
-            Typed_LLVM_Value fn = {0};
-            fn.value = compile_fn(c, unary->overload);
-            fn.type = &unary->overload->node.type;
-
-            const Type_Fn    *fn_spec = fn.type->spec.fn;
-            Typed_LLVM_Value *args = arena_alloc(&temp_arena, fn_spec->args_count * sizeof(*args));
-            args[0].type = &fn_spec->args[0].type;
-            args[0].value = compile_alloca(c, args[0].type->llvm);
-            LLVMBuildStore(c->llvm_builder, LLVMConstNull(args[0].type->llvm), args[0].value);
-            args[0].value = LLVMBuildLoad2(c->llvm_builder, args[0].type->llvm, args[0].value, "");
-
-            args[1].type = &fn_spec->args[1].type;
-            args[1].value = value;
-
-            compile_optional_arguments(c, args, fn_spec, get_leftmost_token_of_node(n).pos);
-            LLVMValueRef result = compile_call(c, fn, args, fn_spec->args_count, false);
-
-            arena_reset(&temp_arena, checkpoint);
-            return result;
-        }
-
-        if (type_is_float(n->type)) {
-            return LLVMBuildFNeg(c->llvm_builder, value, "");
-        } else {
-            return LLVMBuildNeg(c->llvm_builder, value, "");
-        }
+        return compile_arith_op(c, &unary->value->type, value, NULL, n, unary->overload);
 
     case TOKEN_MUL:
         value = compile_expr(c, unary->value, false);
@@ -797,37 +1177,7 @@ LLVMValueRef compile_expr_unary(Compiler *c, Node_Unary *unary, bool ref) {
     }
 }
 
-static LLVMValueRef compile_binary_with_overloaded_operator(
-    Compiler *c, Node_Binary *binary, size_t index, LLVMValueRef lhs, LLVMValueRef rhs) //
-{
-    const void *checkpoint = arena_alloc(&temp_arena, 0);
-
-    Node_Fn *overload = binary->overloads ? binary->overloads[index] : binary->overload;
-
-    Typed_LLVM_Value fn = {0};
-    fn.value = compile_fn(c, overload);
-    fn.type = &overload->node.type;
-
-    const Type_Fn    *fn_spec = fn.type->spec.fn;
-    Typed_LLVM_Value *args = arena_alloc(&temp_arena, fn_spec->args_count * sizeof(*args));
-    if (fn_spec->args[0].type.ref > binary->lhs->type.ref) {
-        lhs = undo_load(lhs);
-    }
-
-    args[0].value = lhs;
-    args[0].type = &fn_spec->args[0].type;
-
-    args[1].value = rhs;
-    args[1].type = &fn_spec->args[1].type;
-
-    compile_optional_arguments(c, args, fn_spec, get_leftmost_token_of_node((Node *) binary).pos);
-    LLVMValueRef result = compile_call(c, fn, args, fn_spec->args_count, false);
-
-    arena_reset(&temp_arena, checkpoint);
-    return result;
-}
-
-static bool is_empty_string(Node *n) {
+static inline bool is_empty_string(Node *n) {
     return n->kind == NODE_ATOM && n->token.kind == TOKEN_STRING && n->token.as.string.count == 0;
 }
 
@@ -1376,246 +1726,110 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
             "");
     }
 
-    // Arithmetic
-    {
-        typedef struct {
-            LLVMValueRef (*i)(LLVMBuilderRef, LLVMValueRef, LLVMValueRef, const char *);
-            LLVMValueRef (*u)(LLVMBuilderRef, LLVMValueRef, LLVMValueRef, const char *);
-            LLVMValueRef (*f)(LLVMBuilderRef, LLVMValueRef, LLVMValueRef, const char *);
-        } Op;
-
-        static_assert(COUNT_TOKENS == 95, "");
-        static const Op ops[COUNT_TOKENS] = {
-            [TOKEN_ADD] = {.i = LLVMBuildAdd, .f = LLVMBuildFAdd},
-            [TOKEN_SUB] = {.i = LLVMBuildSub, .f = LLVMBuildFSub},
-            [TOKEN_MUL] = {.i = LLVMBuildMul, .f = LLVMBuildFMul},
-            [TOKEN_DIV] = {.i = LLVMBuildSDiv, .u = LLVMBuildUDiv, .f = LLVMBuildFDiv},
-            [TOKEN_MOD] = {.i = LLVMBuildSRem, .u = LLVMBuildURem, .f = LLVMBuildFRem},
-
-            [TOKEN_SHL] = {.i = LLVMBuildShl},
-            [TOKEN_SHR] = {.i = LLVMBuildAShr, .u = LLVMBuildLShr},
-            [TOKEN_BOR] = {.i = LLVMBuildOr},
-            [TOKEN_BAND] = {.i = LLVMBuildAnd},
-            [TOKEN_BXOR] = {.i = LLVMBuildXor},
-        };
-
-        const Op op = ops[n->token.kind];
-        if (type_is_float(binary->lhs->type) && op.f) {
-            LLVMValueRef lhs = compile_expr(c, binary->lhs, false);
-            LLVMValueRef rhs = compile_expr(c, binary->rhs, false);
-            return op.f(c->llvm_builder, lhs, rhs, "");
-        }
-
-        if (op.i) {
-            LLVMValueRef lhs = compile_expr(c, binary->lhs, false);
-            LLVMValueRef rhs = compile_expr(c, binary->rhs, false);
-            LLVMValueRef result = NULL;
-
-            const bool is_pointer_arithmetic = type_is_pointer(n->type);
-            if (is_pointer_arithmetic) {
-                lhs = LLVMBuildPtrToInt(c->llvm_builder, lhs, i64_type, "");
-                rhs = LLVMBuildPtrToInt(c->llvm_builder, rhs, i64_type, "");
-            }
-
-            set_debug_pos(c, n->token.pos);
-            if (binary->overload) {
-                result = compile_binary_with_overloaded_operator(c, binary, 0, lhs, rhs);
-            } else if (op.u && !type_is_signed(binary->lhs->type)) {
-                result = op.u(c->llvm_builder, lhs, rhs, "");
-            } else {
-                result = op.i(c->llvm_builder, lhs, rhs, "");
-            }
-
-            if (is_pointer_arithmetic) {
-                result = LLVMBuildIntToPtr(c->llvm_builder, result, n->type.llvm, "");
-            }
-            return result;
-        }
-    }
-
-    // Comparison
-    {
-        typedef struct {
-            LLVMIntPredicate  i;
-            LLVMIntPredicate  u;
-            LLVMRealPredicate f;
-        } Op;
-
-        static_assert(COUNT_TOKENS == 95, "");
-        static const Op ops[COUNT_TOKENS] = {
-            [TOKEN_GT] = {.i = LLVMIntSGT, .u = LLVMIntUGT, .f = LLVMRealOGT},
-            [TOKEN_GE] = {.i = LLVMIntSGE, .u = LLVMIntUGE, .f = LLVMRealOGE},
-            [TOKEN_LT] = {.i = LLVMIntSLT, .u = LLVMIntULT, .f = LLVMRealOLT},
-            [TOKEN_LE] = {.i = LLVMIntSLE, .u = LLVMIntULE, .f = LLVMRealOLE},
-            [TOKEN_EQ] = {.i = LLVMIntEQ, .f = LLVMRealOEQ},
-            [TOKEN_NE] = {.i = LLVMIntNE, .f = LLVMRealUNE}, // Usually the convention in languages like C/C++/Rust/...
-            [TOKEN_LXOR] = {.i = LLVMIntNE},
-        };
-
-        const Op op = ops[n->token.kind];
-        if (type_is_float(binary->lhs->type) && op.f) {
-            LLVMValueRef lhs = compile_expr(c, binary->lhs, false);
-            LLVMValueRef rhs = compile_expr(c, binary->rhs, false);
-            return LLVMBuildFCmp(c->llvm_builder, op.f, lhs, rhs, "");
-        }
-
-        if (op.i) {
-            // Empty string comparison optimizations
-            if (type_eq(binary->lhs->type, (Type) {.kind = TYPE_STRING}) &&
-                (n->token.kind == TOKEN_EQ || n->token.kind == TOKEN_NE)) //
-            {
-                LLVMValueRef check_empty = NULL;
-                if (is_empty_string(binary->lhs)) {
-                    check_empty = compile_expr(c, binary->rhs, false);
-                } else if (is_empty_string(binary->rhs)) {
-                    check_empty = compile_expr(c, binary->lhs, false);
-                }
-
-                if (check_empty) {
-                    LLVMValueRef count = LLVMBuildExtractValue(c->llvm_builder, check_empty, 1, "");
-                    return LLVMBuildICmp(c->llvm_builder, op.i, count, LLVMConstNull(i64_type), "");
-                }
-            }
-
-            LLVMValueRef lhs = compile_expr(c, binary->lhs, false);
-            LLVMValueRef rhs = compile_expr(c, binary->rhs, false);
-
-            set_debug_pos(c, n->token.pos);
-            if (binary->overload) {
-                LLVMValueRef value = compile_binary_with_overloaded_operator(c, binary, 0, lhs, rhs);
-                return LLVMBuildICmp(c->llvm_builder, op.i, value, LLVMConstNull(LLVMTypeOf(value)), "");
-            } else if (op.u && !type_is_signed(binary->lhs->type)) {
-                return LLVMBuildICmp(c->llvm_builder, op.u, lhs, rhs, "");
-            } else {
-                return LLVMBuildICmp(c->llvm_builder, op.i, lhs, rhs, "");
-            }
-        }
-    }
-
-    // Arithmetic assignment
-    {
-        typedef struct {
-            LLVMValueRef (*i)(LLVMBuilderRef, LLVMValueRef, LLVMValueRef, const char *);
-            LLVMValueRef (*u)(LLVMBuilderRef, LLVMValueRef, LLVMValueRef, const char *);
-            LLVMValueRef (*f)(LLVMBuilderRef, LLVMValueRef, LLVMValueRef, const char *);
-        } Op;
-
-        static_assert(COUNT_TOKENS == 95, "");
-        static const Op ops[COUNT_TOKENS] = {
-            [TOKEN_ADD_SET] = {.i = LLVMBuildAdd, .f = LLVMBuildFAdd},
-            [TOKEN_SUB_SET] = {.i = LLVMBuildSub, .f = LLVMBuildFSub},
-            [TOKEN_MUL_SET] = {.i = LLVMBuildMul, .f = LLVMBuildFMul},
-            [TOKEN_DIV_SET] = {.i = LLVMBuildSDiv, .u = LLVMBuildUDiv, .f = LLVMBuildFDiv},
-            [TOKEN_MOD_SET] = {.i = LLVMBuildSRem, .u = LLVMBuildURem, .f = LLVMBuildFRem},
-
-            [TOKEN_SHL_SET] = {.i = LLVMBuildShl},
-            [TOKEN_SHR_SET] = {.i = LLVMBuildAShr, .u = LLVMBuildLShr},
-            [TOKEN_BOR_SET] = {.i = LLVMBuildOr},
-            [TOKEN_BAND_SET] = {.i = LLVMBuildAnd},
-            [TOKEN_BXOR_SET] = {.i = LLVMBuildXor},
-        };
-
-        const Op op = ops[n->token.kind];
-        if (op.i) {
-            const size_t group_values_count_save = c->group_values.count;
-            const size_t group_count = binary->lhs->type.kind == TYPE_GROUP ? binary->lhs->type.spec.group.count : 0;
-
-            const size_t group_values_ptr_start = c->group_values.count;
-            LLVMValueRef ptr = compile_expr(c, binary->lhs, true);
-
-            const size_t group_values_lhs_start = c->group_values.count;
-            LLVMValueRef lhs = NULL;
-            if (group_count) {
-                assert(c->group_values.count == group_values_count_save + group_count);
-                for (size_t i = 0; i < group_count; i++) {
-                    LLVMValueRef ptr = c->group_values.data[group_values_ptr_start + i];
-
-                    Type *type = &binary->lhs->type.spec.group.data[i];
-                    compile_type(c, type);
-
-                    LLVMValueRef lhs = LLVMBuildLoad2(c->llvm_builder, type->llvm, ptr, "");
-                    if (type_is_pointer(*type)) {
-                        lhs = LLVMBuildPtrToInt(c->llvm_builder, lhs, i64_type, "");
-                    }
-                    da_push(&c->group_values, lhs);
-                }
-                assert(c->group_values.count == group_values_count_save + group_count * 2);
-            } else {
-                lhs = LLVMBuildLoad2(c->llvm_builder, binary->lhs->type.llvm, ptr, "");
-                if (type_is_pointer(binary->lhs->type)) {
-                    lhs = LLVMBuildPtrToInt(c->llvm_builder, lhs, i64_type, "");
-                }
-            }
-
-            const size_t group_values_rhs_start = c->group_values.count;
-            LLVMValueRef rhs = compile_expr(c, binary->rhs, false);
-            if (group_count) {
-                assert(c->group_values.count == group_values_count_save + group_count * 3);
-                for (size_t i = 0; i < group_count; i++) {
-                    LLVMValueRef *rhs = &c->group_values.data[group_values_rhs_start + i];
-                    if (type_is_pointer(binary->lhs->type.spec.group.data[i])) {
-                        *rhs = LLVMBuildPtrToInt(c->llvm_builder, *rhs, i64_type, "");
-                    }
-                }
-            } else {
-                if (type_is_pointer(binary->lhs->type)) {
-                    rhs = LLVMBuildPtrToInt(c->llvm_builder, rhs, i64_type, "");
-                }
-            }
-
-            set_debug_pos(c, n->token.pos);
-            if (group_count) {
-                assert(c->group_values.count == group_values_count_save + group_count * 3);
-                for (size_t i = 0; i < group_count; i++) {
-                    const Type *it = &binary->lhs->type.spec.group.data[i];
-
-                    LLVMValueRef ptr = c->group_values.data[group_values_ptr_start + i];
-                    LLVMValueRef lhs = c->group_values.data[group_values_lhs_start + i];
-                    LLVMValueRef rhs = c->group_values.data[group_values_rhs_start + i];
-
-                    LLVMValueRef result = NULL;
-                    if (binary->overloads[i]) {
-                        result = compile_binary_with_overloaded_operator(c, binary, i, lhs, rhs);
-                    } else if (type_is_float(*it)) {
-                        assert(op.f);
-                        result = op.f(c->llvm_builder, lhs, rhs, "");
-                    } else if (op.u && !type_is_signed(*it)) {
-                        result = op.u(c->llvm_builder, lhs, rhs, "");
-                    } else {
-                        result = op.i(c->llvm_builder, lhs, rhs, "");
-                    }
-
-                    if (type_is_pointer(*it)) {
-                        result = LLVMBuildIntToPtr(c->llvm_builder, result, ptr_type, "");
-                    }
-                    LLVMBuildStore(c->llvm_builder, result, ptr);
-                }
-            } else {
-                LLVMValueRef result = NULL;
-                if (binary->overload) {
-                    result = compile_binary_with_overloaded_operator(c, binary, 0, lhs, rhs);
-                } else if (type_is_float(binary->lhs->type)) {
-                    assert(op.f);
-                    result = op.f(c->llvm_builder, lhs, rhs, "");
-                } else if (op.u && !type_is_signed(binary->lhs->type)) {
-                    result = op.u(c->llvm_builder, lhs, rhs, "");
-                } else {
-                    result = op.i(c->llvm_builder, lhs, rhs, "");
-                }
-
-                if (type_is_pointer(binary->lhs->type)) {
-                    result = LLVMBuildIntToPtr(c->llvm_builder, result, ptr_type, "");
-                }
-                LLVMBuildStore(c->llvm_builder, result, ptr);
-            }
-
-            c->group_values.count = group_values_count_save;
-            return NULL;
-        }
-    }
-
     static_assert(COUNT_TOKENS == 95, "");
     switch (n->token.kind) {
+    case TOKEN_ADD:
+    case TOKEN_SUB:
+    case TOKEN_MUL:
+    case TOKEN_DIV:
+    case TOKEN_MOD:
+
+    case TOKEN_SHL:
+    case TOKEN_SHR:
+    case TOKEN_BOR:
+    case TOKEN_BAND:
+    case TOKEN_BXOR: {
+        LLVMValueRef lhs = compile_expr(c, binary->lhs, false);
+        LLVMValueRef rhs = compile_expr(c, binary->rhs, false);
+        return compile_arith_op(c, &binary->lhs->type, lhs, rhs, n, binary->overload);
+    }
+
+    case TOKEN_ADD_SET:
+    case TOKEN_SUB_SET:
+    case TOKEN_MUL_SET:
+    case TOKEN_DIV_SET:
+    case TOKEN_MOD_SET:
+
+    case TOKEN_SHL_SET:
+    case TOKEN_SHR_SET:
+    case TOKEN_BOR_SET:
+    case TOKEN_BAND_SET:
+    case TOKEN_BXOR_SET: {
+        const size_t group_values_count_save = c->group_values.count;
+        const size_t group_count = binary->lhs->type.kind == TYPE_GROUP ? binary->lhs->type.spec.group.count : 0;
+
+        const size_t group_values_ptr_start = c->group_values.count;
+        LLVMValueRef ptr = compile_expr(c, binary->lhs, true);
+
+        const size_t group_values_lhs_start = c->group_values.count;
+        LLVMValueRef lhs = NULL;
+        if (group_count) {
+            assert(c->group_values.count == group_values_count_save + group_count);
+            for (size_t i = 0; i < group_count; i++) {
+                LLVMValueRef ptr = c->group_values.data[group_values_ptr_start + i];
+                Type        *type = &binary->lhs->type.spec.group.data[i];
+                da_push(&c->group_values, LLVMBuildLoad2(c->llvm_builder, compile_type(c, type), ptr, ""));
+            }
+            assert(c->group_values.count == group_values_count_save + group_count * 2);
+        } else {
+            lhs = LLVMBuildLoad2(c->llvm_builder, binary->lhs->type.llvm, ptr, "");
+        }
+
+        const size_t group_values_rhs_start = c->group_values.count;
+        LLVMValueRef rhs = compile_expr(c, binary->rhs, false);
+        set_debug_pos(c, n->token.pos);
+        if (group_count) {
+            assert(c->group_values.count == group_values_count_save + group_count * 3);
+            for (size_t i = 0; i < group_count; i++) {
+                Type        *it = &binary->lhs->type.spec.group.data[i];
+                LLVMValueRef ptr = c->group_values.data[group_values_ptr_start + i];
+                LLVMValueRef lhs = c->group_values.data[group_values_lhs_start + i];
+                LLVMValueRef rhs = c->group_values.data[group_values_rhs_start + i];
+                LLVMBuildStore(c->llvm_builder, compile_arith_op(c, it, lhs, rhs, n, binary->overloads[i]), ptr);
+            }
+        } else {
+            LLVMBuildStore(
+                c->llvm_builder, compile_arith_op(c, &binary->lhs->type, lhs, rhs, n, binary->overload), ptr);
+        }
+
+        c->group_values.count = group_values_count_save;
+        return NULL;
+    }
+
+    case TOKEN_GT:
+    case TOKEN_GE:
+    case TOKEN_LT:
+    case TOKEN_LE:
+    case TOKEN_EQ:
+    case TOKEN_NE:
+    case TOKEN_LXOR: {
+        // Empty string comparison optimization
+        if (type_eq(binary->lhs->type, (Type) {.kind = TYPE_STRING}) &&
+            (n->token.kind == TOKEN_EQ || n->token.kind == TOKEN_NE)) //
+        {
+            LLVMValueRef check_empty = NULL;
+            if (is_empty_string(binary->lhs)) {
+                check_empty = compile_expr(c, binary->rhs, false);
+            } else if (is_empty_string(binary->rhs)) {
+                check_empty = compile_expr(c, binary->lhs, false);
+            }
+
+            if (check_empty) {
+                LLVMValueRef count = LLVMBuildExtractValue(c->llvm_builder, check_empty, 1, "");
+                return LLVMBuildICmp(
+                    c->llvm_builder,
+                    n->token.kind == TOKEN_EQ ? LLVMIntEQ : LLVMIntNE,
+                    count,
+                    LLVMConstNull(i64_type),
+                    "");
+            }
+        }
+
+        LLVMValueRef lhs = compile_expr(c, binary->lhs, false);
+        LLVMValueRef rhs = compile_expr(c, binary->rhs, false);
+        return compile_arith_op(c, &binary->lhs->type, lhs, rhs, n, binary->overload);
+    }
+
     case TOKEN_SET: {
         const size_t group_values_count_save = c->group_values.count;
 
@@ -1730,7 +1944,9 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
 
             set_debug_pos(c, pos);
             return compile_call(c, fn, args, len(args), false);
-        } else if (n->token.as.integer == 1) {
+        }
+
+        if (n->token.as.integer == 1) {
             LLVMValueRef rhs = get_or_put_backing_memory(c, compile_expr(c, binary->rhs, false));
             set_debug_pos(c, pos);
 
@@ -1745,13 +1961,14 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
                 LLVMPositionBuilderAtEnd(c->llvm_builder, mec.end);
             }
             return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, mec.result, "");
-        } else {
-            unreachable();
         }
+
+        unreachable();
     }
 
     default:
         unreachable();
+        break;
     }
 }
 
