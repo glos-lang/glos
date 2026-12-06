@@ -403,11 +403,25 @@ void set_auto_cast(Compiler *c, Node *n, i64 index, Auto_Cast_Kind kind, Type fr
     }
 
     Auto_Cast *it = &n->auto_casts[index == -1 ? 0 : index];
-    it->kind = kind;
-    it->from = from;
     it->to = to;
-    if (kind == AUTO_CAST_TO_UNION) {
-        it->union_index = get_union_type_index(c, n, to);
+    if (kind == AUTO_CAST_SPLAT) {
+        if (it->kind != kind) {
+            it->kind = kind;
+            it->from = from;
+        }
+
+        if (!it->splat_count) {
+            it->splat_count = 1;
+        }
+
+        assert(type_kind_eq(to, TYPE_ARRAY));
+        it->splat_count *= to.spec.array.count;
+    } else {
+        it->kind = kind;
+        it->from = from;
+        if (kind == AUTO_CAST_TO_UNION) {
+            it->union_index = get_union_type_index(c, n, to);
+        }
     }
 
     if (index == -1) {
@@ -700,7 +714,9 @@ bool try_auto_cast(Compiler *c, Node *n, Type expected, i64 group_index) {
             return true;
         }
 
-        finalize_untyped_type(c, n);
+        if (!type_is_array(expected)) {
+            finalize_untyped_type(c, n);
+        }
     }
 
     Type actual = n->type;
@@ -750,6 +766,20 @@ bool try_auto_cast(Compiler *c, Node *n, Type expected, i64 group_index) {
         Type_Trait_Impl *impl = check_type_satisfies_trait(c, actual, expected.spec.trait, n, group_index);
         set_auto_cast(c, n, group_index, AUTO_CAST_TO_TRAIT, actual, expected);
         n->auto_casts[group_index == -1 ? 0 : group_index].trait_impl = impl;
+        return true;
+    }
+
+    if (type_is_array(expected) &&                                        //
+        (type_eq(actual, *expected.spec.array.element) ||                 //
+         try_auto_cast(c, n, *expected.spec.array.element, group_index))) //
+    {
+        actual = n->type;
+        if (group_index != -1) {
+            assert(actual.kind == TYPE_GROUP);
+            actual = actual.spec.group.data[group_index];
+        }
+
+        set_auto_cast(c, n, group_index, AUTO_CAST_SPLAT, actual, expected);
         return true;
     }
 

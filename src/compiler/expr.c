@@ -2574,7 +2574,7 @@ LLVMValueRef compile_expr_impl(Compiler *c, Node *n, bool ref) {
 }
 
 static LLVMValueRef compile_auto_cast(Compiler *c, Node *n, LLVMValueRef result, Auto_Cast *auto_cast, bool ref) {
-    static_assert(COUNT_AUTO_CASTS == 6, "");
+    static_assert(COUNT_AUTO_CASTS == 7, "");
     switch (auto_cast->kind) {
     case AUTO_CAST_SAME:
         return result;
@@ -2624,11 +2624,57 @@ static LLVMValueRef compile_auto_cast(Compiler *c, Node *n, LLVMValueRef result,
 
         n->type = auto_cast->to;
         compile_type(c, &n->type);
+        return ref ? slice : LLVMBuildLoad2(c->llvm_builder, n->type.llvm, slice, "");
+    }
 
-        if (ref) {
-            return slice;
+    case AUTO_CAST_SPLAT: {
+        LLVMValueRef memory = compile_alloca(c, compile_type(c, &auto_cast->to));
+        if (auto_cast->splat_count) {
+            if (auto_cast->splat_count == 1) {
+                LLVMBuildStore(c->llvm_builder, result, memory);
+            } else if (type_is_compound(auto_cast->from)) {
+                LLVMTypeRef i64_type = LLVMInt64TypeInContext(c->llvm_context);
+                for (size_t i = 0; i < auto_cast->splat_count; i++) {
+                    LLVMValueRef dst = memory;
+                    if (i) {
+                        LLVMValueRef indices[] = {LLVMConstInt(i64_type, i, true)};
+                        dst = LLVMBuildGEP2(
+                            c->llvm_builder, compile_type(c, &auto_cast->from), memory, indices, len(indices), "");
+                    }
+                    LLVMBuildStore(c->llvm_builder, result, dst);
+                }
+            } else {
+                const void *checkpoint = arena_alloc(&temp_arena, 0);
+                if (LLVMIsConstant(result)) {
+                    LLVMValueRef *elements = arena_alloc(&temp_arena, auto_cast->splat_count * sizeof(*elements));
+                    for (size_t i = 0; i < auto_cast->splat_count; ++i) {
+                        elements[i] = result;
+                    }
+                    result = LLVMConstVector(elements, auto_cast->splat_count);
+                } else {
+                    LLVMTypeRef  i32_type = LLVMInt32TypeInContext(c->llvm_context);
+                    LLVMValueRef zero = LLVMConstInt(i32_type, 0, 0);
+
+                    LLVMValueRef undef_vector =
+                        LLVMGetUndef(LLVMVectorType(compile_type(c, &auto_cast->from), auto_cast->splat_count));
+                    LLVMValueRef inserted = LLVMBuildInsertElement(c->llvm_builder, undef_vector, result, zero, "");
+
+                    LLVMValueRef *elements = arena_alloc(&temp_arena, auto_cast->splat_count * sizeof(*elements));
+                    for (size_t i = 0; i < auto_cast->splat_count; ++i) {
+                        elements[i] = zero;
+                    }
+
+                    LLVMValueRef mask = LLVMConstVector(elements, auto_cast->splat_count);
+                    result = LLVMBuildShuffleVector(c->llvm_builder, inserted, undef_vector, mask, "");
+                }
+
+                compile_vector_store(c, memory, result, auto_cast->from.llvm, auto_cast->splat_count, memory);
+                arena_reset(&temp_arena, checkpoint);
+            }
         }
-        return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, slice, "");
+
+        n->type = auto_cast->to;
+        return ref ? memory : LLVMBuildLoad2(c->llvm_builder, n->type.llvm, memory, "");
     }
 
     default:

@@ -1444,6 +1444,21 @@ Const_Value eval_const_expr_impl(Compiler *c, Node *n, bool ref, bool casting_un
     }
 }
 
+static Const_Value splat_const_value(Const_Value value, Type from, Type to) {
+    if (!type_eq(from, *to.spec.array.element)) {
+        value = splat_const_value(value, from, *to.spec.array.element);
+    }
+
+    Const_Value_Array array = {0};
+    array.count = to.spec.array.count;
+    array.data = arena_alloc(&default_arena, array.count * sizeof(*array.data));
+    array.element_type = to.spec.array.element;
+    for (size_t i = 0; i < array.count; i++) {
+        array.data[i] = value;
+    }
+    return const_value_array(array);
+}
+
 Const_Value eval_const_expr(Compiler *c, Node *n, bool ref, bool casting_untyped) {
     Const_Value result = {0};
     if (!n) {
@@ -1458,42 +1473,42 @@ Const_Value eval_const_expr(Compiler *c, Node *n, bool ref, bool casting_untyped
     }
 
     result = eval_const_expr_impl(c, n, ref, casting_untyped);
-    if (n->auto_casts) {
-        n->type = n_type_save;
+    if (!n->auto_casts) {
+        return result;
+    }
+    n->type = n_type_save;
 
-        static_assert(COUNT_AUTO_CASTS == 6, "");
-        switch (n->auto_casts[0].kind) {
-        case AUTO_CAST_SAME:
-            // Pass
-            break;
+    Auto_Cast *auto_cast = &n->auto_casts[0];
+    static_assert(COUNT_AUTO_CASTS == 7, "");
+    switch (n->auto_casts[0].kind) {
+    case AUTO_CAST_SAME:
+        return result;
 
-        case AUTO_CAST_TO_TRAIT:
-            result = const_value_to_trait(n, &n->auto_casts[0].from, n->auto_casts[0].trait_impl, result);
-            break;
+    case AUTO_CAST_TO_TRAIT:
+        return const_value_to_trait(n, &auto_cast->from, auto_cast->trait_impl, result);
 
-        case AUTO_CAST_TO_UNION:
-            result = const_value_to_union(n->type, n->auto_casts[0].union_index, result);
-            break;
+    case AUTO_CAST_TO_UNION:
+        return const_value_to_union(n->type, auto_cast->union_index, result);
 
-        case AUTO_CAST_ARRAY_TO_SLICE:
-            assert(result.kind == CONST_VALUE_ARRAY);
-            result.as.array.is_slice = true;
-            break;
+    case AUTO_CAST_ARRAY_TO_SLICE:
+        assert(result.kind == CONST_VALUE_ARRAY);
+        result.as.array.is_slice = true;
+        return result;
 
-        case AUTO_CAST_DYNAMIC_ARRAY_TO_SLICE: {
-            assert(result.kind == CONST_VALUE_DYNAMIC_ARRAY);
-            Const_Value_Array array = {0};
-            array.element_type = result.as.dynamic_array;
-            array.is_slice = true;
-            result = const_value_array(array);
-        } break;
-
-        default:
-            unreachable();
-        }
+    case AUTO_CAST_DYNAMIC_ARRAY_TO_SLICE: {
+        assert(result.kind == CONST_VALUE_DYNAMIC_ARRAY);
+        Const_Value_Array array = {0};
+        array.element_type = result.as.dynamic_array;
+        array.is_slice = true;
+        return const_value_array(array);
     }
 
-    return result;
+    case AUTO_CAST_SPLAT:
+        return splat_const_value(result, auto_cast->from, auto_cast->to);
+
+    default:
+        unreachable();
+    }
 }
 
 // TODO: Make all errors "not constant at compile time" whenever relevant for consistency

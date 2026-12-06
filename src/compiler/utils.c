@@ -459,6 +459,8 @@ static LLVMValueRef compile_arith_op_for_array_element(
 LLVMValueRef compile_arith_op(
     Compiler *c, Type *type, LLVMValueRef a, LLVMValueRef b, Node *n, Operator op, Token_Kind token_kind) //
 {
+    LLVMTypeRef operand_type = LLVMTypeOf(a);
+
     static_assert(COUNT_TOKENS == 95, "");
     static const Binary_Op bops[COUNT_TOKENS] = {
         [TOKEN_ADD] = {.i = LLVMBuildAdd, .f = LLVMBuildFAdd},
@@ -529,7 +531,7 @@ LLVMValueRef compile_arith_op(
             }
             result = LLVMConstInt(LLVMInt1TypeInContext(c->llvm_context), init, true);
         } else {
-            result = compile_alloca(c, n->type.llvm);
+            result = compile_alloca(c, operand_type);
         }
 
         if (op.flat_array_count) {
@@ -603,7 +605,7 @@ LLVMValueRef compile_arith_op(
             }
         }
 
-        return bcmp.i ? result : LLVMBuildLoad2(c->llvm_builder, n->type.llvm, result, "");
+        return bcmp.i ? result : LLVMBuildLoad2(c->llvm_builder, operand_type, result, "");
     }
 
     if (op.fn) {

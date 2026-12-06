@@ -539,6 +539,7 @@ typedef enum {
     AUTO_CAST_TO_UNION,
     AUTO_CAST_ARRAY_TO_SLICE,
     AUTO_CAST_DYNAMIC_ARRAY_TO_SLICE,
+    AUTO_CAST_SPLAT,
     COUNT_AUTO_CASTS
 } Auto_Cast_Kind;
 
@@ -549,6 +550,7 @@ typedef struct {
     Type to;
 
     union {
+        size_t           splat_count;
         size_t           union_index;
         Type_Trait_Impl *trait_impl;
     };
