@@ -1604,11 +1604,50 @@ LLVMValueRef compile_expr_member(Compiler *c, Node_Member *member, bool ref) {
         set_debug_pos(c, n->token.pos);
     }
 
-    if (member->lhs->type.kind == TYPE_UNION && member->lhs->type.spec.unionn->definition->is_c_union) {
-        if (ref) {
-            return lhs;
+    if (member->is_swizzle) {
+        LLVMValueRef result = NULL;
+        LLVMTypeRef  i32_type = LLVMInt32TypeInContext(c->llvm_context);
+        Type        *element = member->lhs->type.spec.array.element;
+        if (n->token.sv.count == 1) {
+            LLVMValueRef indices[] = {LLVMConstInt(i32_type, swizzle_index(*n->token.sv.data), true)};
+            result = LLVMBuildGEP2(c->llvm_builder, element->llvm, lhs, indices, len(indices), "");
+        } else {
+            LLVMValueRef *indices = arena_alloc(&temp_arena, n->token.sv.count * sizeof(*indices));
+            for (size_t i = 0; i < n->token.sv.count; i++) {
+                indices[i] = LLVMConstInt(i32_type, swizzle_index(n->token.sv.data[i]), true);
+            }
+
+            result = compile_alloca(c, n->type.llvm);
+            if (type_is_compound(*element)) {
+                for (size_t i = 0; i < n->token.sv.count; i++) {
+                    LLVMValueRef dst = result;
+                    if (i) {
+                        LLVMValueRef indices[] = {LLVMConstInt(i32_type, i, true)};
+                        dst = LLVMBuildGEP2(c->llvm_builder, element->llvm, dst, indices, len(indices), "");
+                    }
+
+                    LLVMValueRef src = LLVMBuildGEP2(c->llvm_builder, element->llvm, lhs, &indices[i], 1, "");
+                    LLVMBuildStore(c->llvm_builder, LLVMBuildLoad2(c->llvm_builder, element->llvm, src, ""), dst);
+                }
+            } else {
+                lhs = compile_vector_load(c, lhs, element->llvm, member->lhs->type.spec.array.count, lhs);
+                lhs = LLVMBuildShuffleVector(
+                    c->llvm_builder,
+                    lhs,
+                    LLVMGetUndef(LLVMTypeOf(lhs)),
+                    LLVMConstVector(indices, n->token.sv.count),
+                    "");
+                compile_vector_store(c, result, lhs, element->llvm, n->token.sv.count, result);
+            }
+
+            arena_reset(&temp_arena, indices);
         }
-        return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, lhs, "");
+
+        return ref ? result : LLVMBuildLoad2(c->llvm_builder, n->type.llvm, result, "");
+    }
+
+    if (member->lhs->type.kind == TYPE_UNION && member->lhs->type.spec.unionn->definition->is_c_union) {
+        return ref ? lhs : LLVMBuildLoad2(c->llvm_builder, n->type.llvm, lhs, "");
     }
 
     if (member->is_trait) {

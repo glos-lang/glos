@@ -795,7 +795,20 @@ Const_Value eval_const_expr_member(Compiler *c, Node_Member *member, bool castin
         return lhs.as.structt.fields[member->field_index];
 
     case CONST_VALUE_ARRAY:
-        if (member->field_index == 0) {
+        if (member->is_swizzle) {
+            if (n->token.sv.count == 1) {
+                return lhs.as.array.data[swizzle_index(*n->token.sv.data)];
+            }
+
+            Const_Value_Array array = {0};
+            array.count = n->token.sv.count;
+            array.data = arena_alloc(&default_arena, array.count * sizeof(*array.data));
+            array.element_type = n->type.spec.array.element;
+            for (size_t i = 0; i < array.count; i++) {
+                array.data[i] = lhs.as.array.data[swizzle_index(n->token.sv.data[i])];
+            }
+            return const_value_array(array);
+        } else if (member->field_index == 0) {
             error_node(EK_ERROR, n, "Cannot access pointers in constant expressions");
             exit(c, 1);
         } else if (member->field_index == 1) {

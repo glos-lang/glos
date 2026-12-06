@@ -266,7 +266,7 @@ typedef struct {
     LLVMRealPredicate f;
 } Binary_Cmp;
 
-static LLVMValueRef
+LLVMValueRef
 compile_vector_load(Compiler *c, LLVMValueRef src, LLVMTypeRef element, size_t count, LLVMValueRef src_begin) //
 {
     LLVMTypeRef vector = LLVMVectorType(element, count);
@@ -285,7 +285,7 @@ compile_vector_load(Compiler *c, LLVMValueRef src, LLVMTypeRef element, size_t c
     return dst;
 }
 
-static void compile_vector_store(
+void compile_vector_store(
     Compiler *c, LLVMValueRef dst, LLVMValueRef src, LLVMTypeRef element, size_t count, LLVMValueRef dst_begin) //
 {
     if (LLVMIsAAllocaInst(dst_begin) || (LLVMIsAGlobalVariable(dst_begin) && !LLVMIsDeclaration(dst_begin))) {

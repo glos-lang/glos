@@ -752,6 +752,7 @@ typedef struct {
 
     bool is_enum;
     bool is_trait;
+    bool is_swizzle;
 } Node_Member;
 
 typedef struct {

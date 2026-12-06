@@ -803,7 +803,6 @@ void check_expr_member(Compiler *c, Node_Member *member, Ref_Kind ref, bool *is_
                 member->is_enum = true;
                 n->type = type_without_meta(member->lhs->type);
             } else if (type_kind_eq(member->lhs->type, TYPE_TRAIT)) {
-
                 Type_Trait *spec = member->lhs->type.spec.trait;
                 if (member->rhs) {
                     check_expr(c, member->rhs, REF_NONE);
@@ -897,7 +896,51 @@ void check_expr_member(Compiler *c, Node_Member *member, Ref_Kind ref, bool *is_
                     n->is_memory = false;
                     *is_ref_valid = ref == REF_NONE;
                 } else {
-                    error_undefined_in(c, &n->token, &member->lhs->type, "field");
+                    static const SV swizzles[] = {
+                        SV_Lit("xyzw"),
+                        SV_Lit("rgba"),
+                        SV_Lit("uv"),
+                    };
+
+                    for (size_t i = 0; i < len(swizzles); i++) {
+                        const SV swizzle = swizzles[i];
+                        if (sv_find(swizzle, *n->token.sv.data, NULL)) {
+                            member->is_swizzle = true;
+                            for (size_t i = 0; i < n->token.sv.count; i++) {
+                                size_t index = 0;
+                                if (!sv_find(swizzle, n->token.sv.data[i], &index)) {
+                                    member->is_swizzle = false;
+                                    break;
+                                }
+
+                                if (index >= member->lhs->type.spec.array.count) {
+                                    error_token(
+                                        EK_ERROR,
+                                        n->token,
+                                        "Component '%c' does not exist in type %s",
+                                        n->token.sv.data[i],
+                                        type_to_cstr(member->lhs->type));
+                                    exit(c, 1);
+                                }
+                            }
+
+                            if (!member->is_swizzle) {
+                                break;
+                            }
+                        }
+                    }
+
+                    if (member->is_swizzle) {
+                        if (n->token.sv.count == 1) {
+                            n->type = *member->lhs->type.spec.array.element;
+                        } else {
+                            n->type = member->lhs->type;
+                            n->type.spec.array.count = n->token.sv.count;
+                            *is_ref_valid = ref == REF_NONE;
+                        }
+                    } else {
+                        error_undefined_in(c, &n->token, &member->lhs->type, "field");
+                    }
                 }
             } else if (type_kind_eq(member->lhs->type, TYPE_DYNAMIC_ARRAY)) {
                 if (sv_match(n->token.sv, "data")) {

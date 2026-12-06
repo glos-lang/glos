@@ -18,6 +18,8 @@ typedef enum {
 const char *order_postfix(size_t n);
 i64         i64_from_int128(Compiler *c, Node *n, Int128 x, bool min_zero, const char *label);
 
+size_t swizzle_index(char ch);
+
 bool type_is_array(Type type);
 bool type_is_trait(Type type);
 bool type_is_union(Type type, bool is_raw);
