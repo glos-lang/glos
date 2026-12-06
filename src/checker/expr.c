@@ -896,7 +896,7 @@ void check_expr_member(Compiler *c, Node_Member *member, Ref_Kind ref, bool *is_
                     n->is_memory = false;
                     *is_ref_valid = ref == REF_NONE;
                 } else {
-                    static const SV swizzles[] = {
+                    const SV swizzles[] = {
                         SV_Lit("xyzw"),
                         SV_Lit("rgba"),
                         SV_Lit("uv"),
