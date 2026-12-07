@@ -95,6 +95,11 @@ Const_Value eval_const_expr_atom(Compiler *c, Node_Atom *atom, bool ref, bool ca
     static_assert(COUNT_TOKENS == 95, "");
     switch (n->token.kind) {
     case TOKEN_INT:
+        if (type_is_float(n->type)) {
+            return const_value_float(type_kind_eq(n->type, TYPE_F32) ? n->token.as.f32 : n->token.as.f64);
+        }
+        return const_value_u64(n->token.as.integer);
+
     case TOKEN_BOOL:
     case TOKEN_CHAR:
         return const_value_u64(n->token.as.integer);

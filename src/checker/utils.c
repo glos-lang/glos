@@ -1,6 +1,7 @@
 #include "../error.h"
 #include "checker.h"
 #include <assert.h>
+#include <stdio.h>
 
 const char *order_postfix(size_t n) {
     switch (n % 10) {
@@ -445,6 +446,13 @@ void cast_untyped(Compiler *c, Node *n, Type expected) {
         switch (n->token.kind) {
         case TOKEN_INT:
             n->type = expected;
+            if (type_is_float(expected)) {
+                if (type_kind_eq(n->type, TYPE_F32)) {
+                    n->token.as.f32 = n->token.as.integer;
+                } else {
+                    n->token.as.f64 = n->token.as.integer;
+                }
+            }
             break;
 
         case TOKEN_FLOAT:
@@ -575,39 +583,42 @@ void finalize_untyped_type(Compiler *c, Node *n) {
 bool try_auto_cast_untyped(Compiler *c, Node *n, Type expected) {
     if (type_kind_eq(n->type, TYPE_INT) &&                                                       //
         (type_is_integer(expected) ||                                                            //
+         type_is_float(expected) ||                                                              //
          type_eq_without_distinct(expected, (Type) {.kind = TYPE_RUNE}) ||                       //
          (type_kind_eq(expected, TYPE_ENUM) && !expected.ref && !type_is_error_enum(expected)))) //
     {
+        Const_Value value;
         if (!type_kind_eq(expected, TYPE_INT)) {
             if (n->kind == NODE_RANGE) {
-                Const_Value value;
                 Node_Range *range = (Node_Range *) n;
                 assert(range->is_integer);
 
                 {
                     cast_untyped(c, range->a, expected);
-                    value = eval_const_expr(c, range->a, false, true);
-
-                    assert(value.kind == CONST_VALUE_INT);
-                    check_int_limit(c, range->a, value.as.integer);
+                    if (!type_is_float(expected)) {
+                        value = eval_const_expr(c, range->a, false, true);
+                        assert(value.kind == CONST_VALUE_INT);
+                        check_int_limit(c, range->a, value.as.integer);
+                    }
                 }
 
                 if (range->b) {
                     cast_untyped(c, range->b, expected);
-                    value = eval_const_expr(c, range->b, false, true);
-
-                    assert(value.kind == CONST_VALUE_INT);
-                    check_int_limit(c, range->b, value.as.integer);
+                    if (!type_is_float(expected)) {
+                        value = eval_const_expr(c, range->b, false, true);
+                        assert(value.kind == CONST_VALUE_INT);
+                        check_int_limit(c, range->b, value.as.integer);
+                    }
                 }
 
                 n->type = expected;
             } else {
                 cast_untyped(c, n, expected);
-
-                const Const_Value value = eval_const_expr(c, n, false, true);
-                assert(value.kind == CONST_VALUE_INT);
-
-                check_int_limit(c, n, value.as.integer);
+                if (!type_is_float(expected)) {
+                    value = eval_const_expr(c, n, false, true);
+                    assert(value.kind == CONST_VALUE_INT);
+                    check_int_limit(c, n, value.as.integer);
+                }
             }
         }
         return true;
