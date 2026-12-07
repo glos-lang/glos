@@ -823,6 +823,10 @@ static Node *parse_define(
 }
 
 static Node *parse_compound(Parser *p, Node *lhs, Token token) {
+    if (lhs && lhs->kind == NODE_INDEXABLE) {
+        ((Node_Indexable *) lhs)->is_compound_constructed = true;
+    }
+
     Node_Compound *compound = (Node_Compound *) node_alloc(p->module_current, NODE_COMPOUND, token);
     compound->lhs = lhs;
 
@@ -1237,6 +1241,7 @@ static Node *parse_expr(Parser *p, Power mbp, bool groups_allowed, bool compound
     case TOKEN_LBRACKET: {
         node = node_alloc(p->module_current, NODE_INDEXABLE, token);
         Node_Indexable *indexable = (Node_Indexable *) node;
+        da_push(&p->infer_indexables, indexable);
 
         token = peek_token(p);
         if (token.kind != TOKEN_RBRACKET) {
@@ -1824,7 +1829,8 @@ static Node *parse_expr(Parser *p, Power mbp, bool groups_allowed, bool compound
 
 static_assert(COUNT_NODES == 35, "");
 static Node *parse_stmt(Parser *p) {
-    Node *node = NULL;
+    Node        *node = NULL;
+    const size_t infer_indexables_count_save = p->infer_indexables.count;
 
     Token token = next_token(p);
     switch (token.kind) {
@@ -2214,11 +2220,22 @@ static Node *parse_stmt(Parser *p) {
         break;
     }
 
+    if (p->infer_indexables.count > infer_indexables_count_save) {
+        for (size_t i = infer_indexables_count_save; i < p->infer_indexables.count; i++) {
+            Node_Indexable *indexable = p->infer_indexables.data[i];
+            if (indexable->infer_array_count && !indexable->is_compound_constructed) {
+                error_node(EK_ERROR, (Node *) indexable, "The '[?]T' construct must be part of a compound literal");
+                exit(1);
+            }
+        }
+        p->infer_indexables.count = infer_indexables_count_save;
+    }
     return node;
 }
 
 void parser_free(Parser *p) {
     da_free(&p->paths);
+    da_free(&p->infer_indexables);
 }
 
 Parse_Result parse_file(Parser *p, const char *path) {

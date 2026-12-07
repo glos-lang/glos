@@ -49,6 +49,9 @@ typedef struct {
     Modules *modules;
 
     Embed_Interns *embed_interns;
+
+    // For checking un-compounded [?]T
+    DA(Node_Indexable *) infer_indexables;
 } Parser;
 
 Module *module_get(Parser *p, const char *path); // `path` is absolute
