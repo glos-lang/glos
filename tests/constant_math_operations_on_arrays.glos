@@ -25,8 +25,6 @@ main :: () {
         println(A6)
         println(A7)
         println(A8)
-
-        println()
         println(A9)
         println(A10)
         println(A11)
@@ -51,6 +49,16 @@ main :: () {
         println(A22)
         println(A23)
 
+        println()
+        println(A24)
+        println(A25)
+        println(A26)
+
+        println()
+        println(A27)
+        println(A28)
+        println(A29)
+
         A0 :: a + b
         A1 :: a - d
         A2 :: a * b
@@ -58,29 +66,36 @@ main :: () {
         A4 :: a % d
         A5 :: -a
 
-        A6 :: a > b
-        A7 :: a > c
-        A8 :: a > d
+        A6  :: a << b
+        A7  :: a >> b
+        A8  :: a & b
+        A9  :: a | b
+        A10 :: a ^ b
+        A11 :: ~a
 
-        A9  :: a >= b
-        A10 :: a >= c
-        A11 :: a >= d
+        A12 :: a > b
+        A13 :: a > c
+        A14 :: a > d
 
-        A12 :: a < b
-        A13 :: a < c
-        A14 :: a < d
+        A15 :: a >= b
+        A16 :: a >= c
+        A17 :: a >= d
 
-        A15 :: a <= b
-        A16 :: a <= c
-        A17 :: a <= d
+        A18 :: a < b
+        A19 :: a < c
+        A20 :: a < d
 
-        A18 :: a == b
-        A19 :: a == c
-        A20 :: a == d
+        A21 :: a <= b
+        A22 :: a <= c
+        A23 :: a <= d
 
-        A21 :: a != b
-        A22 :: a != c
-        A23 :: a != d
+        A24 :: a == b
+        A25 :: a == c
+        A26 :: a == d
+
+        A27 :: a != b
+        A28 :: a != c
+        A29 :: a != d
     }
 
     println()

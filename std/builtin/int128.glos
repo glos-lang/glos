@@ -40,6 +40,30 @@ operator <=> :: inline (this: S128, that: S128) -> Ordering {
     return cmp(I128(this), I128(that), true)
 }
 
+operator << :: inline (this: S128, that: S128) -> S128 {
+    return S128(shl(I128(this), I128(that)))
+}
+
+operator >> :: inline (this: S128, that: S128) -> S128 {
+    return S128(shr(I128(this), I128(that), true))
+}
+
+operator | :: inline (this: S128, that: S128) -> S128 {
+    return S128(or(I128(this), I128(that)))
+}
+
+operator & :: inline (this: S128, that: S128) -> S128 {
+    return S128(and(I128(this), I128(that)))
+}
+
+operator ^ :: inline (this: S128, that: S128) -> S128 {
+    return S128(xor(I128(this), I128(that)))
+}
+
+operator ~ :: inline (this: S128) -> S128 {
+    return S128(not(I128(this)))
+}
+
 operator + :: inline (this: U128, that: U128) -> U128 {
     return U128(add(I128(this), I128(that)))
 }
@@ -64,6 +88,30 @@ operator % :: inline (this: U128, that: U128) -> U128 {
 
 operator <=> :: inline (this: U128, that: U128) -> Ordering {
     return cmp(I128(this), I128(that), false)
+}
+
+operator << :: inline (this: U128, that: U128) -> U128 {
+    return U128(shl(I128(this), I128(that)))
+}
+
+operator >> :: inline (this: U128, that: U128) -> U128 {
+    return U128(shr(I128(this), I128(that), false))
+}
+
+operator | :: inline (this: U128, that: U128) -> U128 {
+    return U128(or(I128(this), I128(that)))
+}
+
+operator & :: inline (this: U128, that: U128) -> U128 {
+    return U128(and(I128(this), I128(that)))
+}
+
+operator ^ :: inline (this: U128, that: U128) -> U128 {
+    return U128(xor(I128(this), I128(that)))
+}
+
+operator ~ :: inline (this: U128) -> U128 {
+    return U128(not(I128(this)))
 }
 
 @format :: (this: &S128, w: io.Writer, _: bool) -> s64, error {
@@ -252,16 +300,97 @@ cmp :: (a: I128, b: I128, signed: bool) -> Ordering {
     return .EQ
 }
 
+shl :: (a: I128, b: I128) -> I128 {
+    assert(b.high == 0)
+    assert(b.low <= 127)
+    shift := b.low
+
+    r: I128
+    if shift >= 128 then return r
+    if shift == 0   then return a
+    if shift >= 64 {
+        r.high = a.low << (shift - 64)
+        return r
+    }
+
+    r.high = (a.high << shift) | (a.low >> (64 - shift))
+    r.low = a.low << shift
+    return r
+}
+
+shr :: (a: I128, b: I128, signed: bool) -> I128 {
+    assert(b.high == 0)
+    assert(b.low <= 127)
+    shift := b.low
+
+    r: I128
+    if shift >= 128 {
+        if signed && (a.high & 0x8000000000000000) != 0 {
+            r.high = math.U64_MAX
+            r.low = math.U64_MAX
+        }
+        return r
+    }
+
+    if shift == 0 then return a
+    if shift >= 64 {
+        s := shift - 64
+        if signed && (a.high & 0x8000000000000000) != 0 {
+            r.high = math.U64_MAX
+            if s == 0 then r.low = a.high
+            else r.low = (a.high >> s) | (math.U64_MAX << (64 - s))
+        } else {
+            r.high = 0
+            if s == 0 then r.low = a.high
+            else r.low = a.high >> s
+        }
+        return r
+    }
+
+    r.low = (a.low >> shift) | (a.high << (64 - shift))
+    if signed && (a.high & 0x8000000000000000) != 0 then r.high = (a.high >> shift) | (math.U64_MAX << (64 - shift))
+    else r.high = a.high >> shift
+    return r
+}
+
+or :: (a: I128, b: I128) -> I128 {
+    r: I128
+    r.low = a.low | b.low
+    r.high = a.high | b.high
+    return r
+}
+
+and :: (a: I128, b: I128) -> I128 {
+    r: I128
+    r.low = a.low & b.low
+    r.high = a.high & b.high
+    return r
+}
+
+xor :: (a: I128, b: I128) -> I128 {
+    r: I128
+    r.low = a.low ^ b.low
+    r.high = a.high ^ b.high
+    return r
+}
+
+not :: (x: I128) -> I128 {
+    r: I128
+    r.low = ~x.low
+    r.high = ~x.high
+    return r
+}
+
+is_neg :: inline (x: I128) -> bool {
+    return (x.high >> 63) != 0
+}
+
 neg :: (x: I128) -> I128 {
     r: I128
     r.low = ~x.low + 1
     r.high = ~x.high
     if r.low == 0 then r.high += 1
     return r
-}
-
-is_neg :: (x: I128) -> bool {
-    return (x.high >> 63) != 0
 }
 
 format :: (n: I128, w: io.Writer, signed: bool) -> s64, error {

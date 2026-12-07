@@ -185,6 +185,13 @@ void        show_note_about_the_function_being_called(Node *fn, bool is_method, 
 #define OPERATOR_INDEX SV_Lit("[]")
 #define OPERATOR_SLICE SV_Lit("[..]")
 
+#define OPERATOR_SHL  SV_Lit("<<")
+#define OPERATOR_SHR  SV_Lit(">>")
+#define OPERATOR_BOR  SV_Lit("|")
+#define OPERATOR_BAND SV_Lit("&")
+#define OPERATOR_BXOR SV_Lit("^")
+#define OPERATOR_BNOT SV_Lit("~")
+
 #define OPERATOR_RANGE SV_Lit("range")
 
 SV token_kind_to_operator_method_name(Token_Kind kind);

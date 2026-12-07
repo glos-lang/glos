@@ -1849,7 +1849,13 @@ static Node *parse_stmt(Parser *p) {
                 TOKEN_MOD,
                 TOKEN_OPERATOR_CMP,
                 TOKEN_OPERATOR_INDEX,
-                TOKEN_OPERATOR_SLICE);
+                TOKEN_OPERATOR_SLICE,
+                TOKEN_SHL,
+                TOKEN_SHR,
+                TOKEN_BOR,
+                TOKEN_BAND,
+                TOKEN_BXOR,
+                TOKEN_BNOT);
         }
         token.kind = TOKEN_IDENT;
 

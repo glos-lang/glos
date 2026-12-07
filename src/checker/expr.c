@@ -61,7 +61,10 @@ static Operator check_assignment_lhs_for_arithmetics(Compiler *c, Node_Binary *b
             exit(c, 1);
         }
 
-        type_assert_numeric(c, n, false, false);
+        if (!type_is_numeric(n->type)) {
+            return get_operator_overload(
+                c, token_kind_to_operator_method_name(op), n, (Node *) binary, binary->node.module);
+        }
         break;
 
     default:
@@ -428,7 +431,8 @@ void check_expr_unary(Compiler *c, Node_Unary *unary, bool *is_ref_valid) {
     case TOKEN_SUB:
         check_expr(c, unary->value, REF_NONE);
         if (!type_is_numeric(unary->value->type) && !type_is_pointer(unary->value->type)) {
-            unary->overload = get_operator_overload(c, OPERATOR_SUB, unary->value, n, n->module);
+            unary->overload =
+                get_operator_overload(c, token_kind_to_operator_method_name(n->token.kind), unary->value, n, n->module);
         }
         n->type = unary->value->type;
         break;
@@ -463,7 +467,11 @@ void check_expr_unary(Compiler *c, Node_Unary *unary, bool *is_ref_valid) {
 
     case TOKEN_BNOT:
         check_expr(c, unary->value, REF_NONE);
-        n->type = type_assert_numeric(c, unary->value, false, false);
+        if (!type_is_numeric(unary->value->type)) {
+            unary->overload =
+                get_operator_overload(c, token_kind_to_operator_method_name(n->token.kind), unary->value, n, n->module);
+        }
+        n->type = unary->value->type;
         break;
 
     case TOKEN_LNOT:
@@ -590,7 +598,11 @@ void check_expr_binary(Compiler *c, Node_Binary *binary, bool check_children) {
             exit(c, 1);
         }
 
-        n->type = type_assert_numeric(c, binary->lhs, false, false);
+        if (!type_is_numeric(binary->lhs->type)) {
+            binary->overload =
+                get_operator_overload(c, token_kind_to_operator_method_name(n->token.kind), binary->lhs, n, n->module);
+        }
+        n->type = binary->lhs->type;
         break;
 
         // The following can never be ran as a result of autocast, therefore not considering 'check_children'
@@ -3068,8 +3080,17 @@ void check_fn(
                     exit(c, 1);
                 }
             } else if (
-                sv_eq(name, OPERATOR_ADD) || sv_eq(name, OPERATOR_SUB) ||                            //
-                sv_eq(name, OPERATOR_MUL) || sv_eq(name, OPERATOR_DIV) || sv_eq(name, OPERATOR_MOD)) //
+                sv_eq(name, OPERATOR_ADD) ||  //
+                sv_eq(name, OPERATOR_SUB) ||  //
+                sv_eq(name, OPERATOR_MUL) ||  //
+                sv_eq(name, OPERATOR_DIV) ||  //
+                sv_eq(name, OPERATOR_MOD) ||  //
+                sv_eq(name, OPERATOR_SHL) ||  //
+                sv_eq(name, OPERATOR_SHR) ||  //
+                sv_eq(name, OPERATOR_BOR) ||  //
+                sv_eq(name, OPERATOR_BAND) || //
+                sv_eq(name, OPERATOR_BXOR) || //
+                sv_eq(name, OPERATOR_BNOT))   //
             {
                 check_signature_of_arithmetic_operator(c, fn, fn_spec);
             } else if (sv_eq(name, OPERATOR_CMP)) {

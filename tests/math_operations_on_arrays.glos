@@ -22,6 +22,14 @@ main :: () {
         println(-a)
 
         println()
+        println(a << d)
+        println(a >> d)
+        println(a & d)
+        println(a | d)
+        println(a ^ d)
+        println(~a)
+
+        println()
         println(a > b)
         println(a > c)
         println(a > d)

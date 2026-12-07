@@ -14,7 +14,11 @@
 //         +, -, *, /, %
 //         >, >=, <, <=, ==, !=
 //
-//     2. Indexing and Slicing
+//     2. The bitwise operators
+//
+//         <<, >>, |, &, ^, ~
+//
+//     3. Indexing and Slicing
 //
 //         [], [..]
 //

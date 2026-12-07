@@ -214,6 +214,20 @@ static Const_Value const_value_neg(Type type, Const_Value value) {
     return const_value_int(int128_neg(value.as.integer));
 }
 
+static Const_Value const_value_bnot(Type type, Const_Value value) {
+    if (type_is_array(type)) {
+        value.as.array.data =
+            arena_clone(&default_arena, value.as.array.data, value.as.array.count * sizeof(*value.as.array.data));
+
+        for (size_t i = 0; i < value.as.array.count; i++) {
+            value.as.array.data[i] = const_value_bnot(*value.as.array.element_type, value.as.array.data[i]);
+        }
+        return value;
+    }
+
+    return const_value_int(int128_not(value.as.integer));
+}
+
 Const_Value eval_const_expr_unary(Compiler *c, Node_Unary *unary, bool casting_untyped) {
     Node *n = (Node *) unary;
     if (unary->overload.fn) {
@@ -250,7 +264,7 @@ Const_Value eval_const_expr_unary(Compiler *c, Node_Unary *unary, bool casting_u
     case TOKEN_BNOT:
         value = eval_const_expr(c, unary->value, false, casting_untyped);
         unwrap_const_value_polymorph(&value);
-        return const_value_int(int128_not(value.as.integer));
+        return const_value_bnot(unary->value->type, value);
 
     case TOKEN_LNOT:
         value = eval_const_expr(c, unary->value, false, casting_untyped);

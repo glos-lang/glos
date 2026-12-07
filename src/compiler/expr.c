@@ -758,7 +758,7 @@ LLVMValueRef compile_expr_unary(Compiler *c, Node_Unary *unary, bool ref) {
     case TOKEN_BNOT:
         value = compile_expr(c, unary->value, false);
         set_debug_pos(c, n->token.pos);
-        return LLVMBuildNot(c->llvm_builder, value, "");
+        return compile_arith_op(c, &unary->value->type, value, NULL, n, unary->overload, n->token.kind);
 
     case TOKEN_LNOT:
         value = compile_expr(c, unary->value, false);

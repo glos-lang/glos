@@ -41,6 +41,29 @@ SV token_kind_to_operator_method_name(Token_Kind kind) {
     case TOKEN_OPERATOR_SLICE:
         return OPERATOR_SLICE;
 
+    case TOKEN_SHL:
+    case TOKEN_SHL_SET:
+        return OPERATOR_SHL;
+
+    case TOKEN_SHR:
+    case TOKEN_SHR_SET:
+        return OPERATOR_SHR;
+
+    case TOKEN_BOR:
+    case TOKEN_BOR_SET:
+        return OPERATOR_BOR;
+
+    case TOKEN_BAND:
+    case TOKEN_BAND_SET:
+        return OPERATOR_BAND;
+
+    case TOKEN_BXOR:
+    case TOKEN_BXOR_SET:
+        return OPERATOR_BXOR;
+
+    case TOKEN_BNOT:
+        return OPERATOR_BNOT;
+
     default:
         unreachable();
     }
@@ -213,7 +236,11 @@ void pretty_print_oms(SV name, OMS oms, const Type *receiver, bool partial_compa
     switch (oms) {
     case OMS_ARITH:
         T = type_to_cstr_raw(type_without_ref(*receiver));
-        fprintf(stderr, "(this: %s, that: %s) -> %s", T, T, T);
+        if (sv_eq(name, OPERATOR_BNOT)) {
+            fprintf(stderr, "(this: %s) -> %s", T, T);
+        } else {
+            fprintf(stderr, "(this: %s, that: %s) -> %s", T, T, T);
+        }
         break;
 
     case OMS_CMP:
@@ -306,7 +333,10 @@ Operator get_operator_overload_ex(
     unused(partial_comparison_acceptable);
     Method_Spec spec = {0};
     if (get_method_spec(c, n, receiver, op, &spec, NULL)) {
-        if (sv_eq(op, OPERATOR_MUL) || sv_eq(op, OPERATOR_DIV) || sv_eq(op, OPERATOR_MOD)) {
+        if (sv_eq(op, OPERATOR_MUL) || sv_eq(op, OPERATOR_DIV) || sv_eq(op, OPERATOR_MOD) ||  //
+            sv_eq(op, OPERATOR_SHL) || sv_eq(op, OPERATOR_SHR) || sv_eq(op, OPERATOR_BOR) ||  //
+            sv_eq(op, OPERATOR_BAND) || sv_eq(op, OPERATOR_BXOR) || sv_eq(op, OPERATOR_BNOT)) //
+        {
             if (type_is_pointer(receiver)) {
                 error_node(EK_ERROR, n, "The operator '" SV_Fmt "' is not valid for pointers", SV_Arg(op));
                 if (group_index == -1) {
@@ -383,6 +413,18 @@ Operator get_operator_overload_ex(
         oms = OMS_INDEX;
     } else if (sv_eq(spec.name, OPERATOR_SLICE)) {
         oms = OMS_SLICE;
+    } else if (sv_eq(spec.name, OPERATOR_SHL)) {
+        oms = OMS_ARITH;
+    } else if (sv_eq(spec.name, OPERATOR_SHR)) {
+        oms = OMS_ARITH;
+    } else if (sv_eq(spec.name, OPERATOR_BOR)) {
+        oms = OMS_ARITH;
+    } else if (sv_eq(spec.name, OPERATOR_BAND)) {
+        oms = OMS_ARITH;
+    } else if (sv_eq(spec.name, OPERATOR_BXOR)) {
+        oms = OMS_ARITH;
+    } else if (sv_eq(spec.name, OPERATOR_BNOT)) {
+        oms = OMS_ARITH;
     } else if (sv_eq(spec.name, OPERATOR_RANGE)) {
         oms = OMS_RANGE;
     } else {
@@ -532,8 +574,9 @@ static void check_operator_method_signature_args_count_and_that_receiver_is_not_
 void check_signature_of_arithmetic_operator(Compiler *c, Node_Fn *fn, const Type_Fn *fn_spec) {
     const Type *receiver = &fn_spec->args[0].type;
 
-    const OMS oms = OMS_ARITH;
-    check_operator_method_signature_args_count_and_that_receiver_is_not_scalar(c, fn, fn_spec, 2, oms);
+    const OMS    oms = OMS_ARITH;
+    const size_t min_args_count = sv_eq(fn->defined_as->node.token.sv, OPERATOR_BNOT) ? 1 : 2;
+    check_operator_method_signature_args_count_and_that_receiver_is_not_scalar(c, fn, fn_spec, min_args_count, oms);
 
     const Type lhs_type = fn_spec->args[0].type;
     if (lhs_type.ref) {
@@ -547,17 +590,19 @@ void check_signature_of_arithmetic_operator(Compiler *c, Node_Fn *fn, const Type
         exit(c, 1);
     }
 
-    const Type rhs_type = fn_spec->args[1].type;
-    if (!type_eq(rhs_type, lhs_type)) {
-        error_operator_method_wrong_signature(fn->defined_as->node.token, oms, receiver);
-        error_parts(
-            EK_NOTE,
-            fn_spec->args[1].name,
-            fn_spec->args[1].pos,
-            "Operand types must be same: Expected %s, got %s",
-            type_to_cstr(lhs_type),
-            type_to_cstr(rhs_type));
-        exit(c, 1);
+    if (min_args_count == 2) {
+        const Type rhs_type = fn_spec->args[1].type;
+        if (!type_eq(rhs_type, lhs_type)) {
+            error_operator_method_wrong_signature(fn->defined_as->node.token, oms, receiver);
+            error_parts(
+                EK_NOTE,
+                fn_spec->args[1].name,
+                fn_spec->args[1].pos,
+                "Operand types must be same: Expected %s, got %s",
+                type_to_cstr(lhs_type),
+                type_to_cstr(rhs_type));
+            exit(c, 1);
+        }
     }
 
     if (!type_eq(*fn_spec->return_type, lhs_type)) {
@@ -570,7 +615,8 @@ void check_signature_of_arithmetic_operator(Compiler *c, Node_Fn *fn, const Type
 
         fprintf(
             stderr,
-            "Operand types and return type must be same: Expected to return %s, got %s",
+            "Operand %s and return type must be same: Expected to return %s, got %s",
+            min_args_count == 1 ? "type" : "types",
             type_to_cstr(lhs_type),
             fn_spec->returns_count ? type_to_cstr(*fn_spec->return_type) : "nothing");
 

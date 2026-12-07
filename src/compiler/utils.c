@@ -406,7 +406,6 @@ static LLVMValueRef compile_arith_op_for_array_element(
             unreachable();
         }
     } else {
-        assert(token_kind == TOKEN_SUB);
         if (op.fn) {
             const void *checkpoint = arena_alloc(&temp_arena, 0);
 
@@ -417,26 +416,41 @@ static LLVMValueRef compile_arith_op_for_array_element(
             const Type_Fn    *fn_spec = fn.type->spec.fn;
             Typed_LLVM_Value *args = arena_alloc(&temp_arena, fn_spec->args_count * sizeof(*args));
 
-            args[0].type = &fn_spec->args[0].type;
-            args[0].value = compile_alloca(c, args[0].type->llvm);
-            LLVMBuildStore(c->llvm_builder, LLVMConstNull(args[0].type->llvm), args[0].value);
-            args[0].value = LLVMBuildLoad2(c->llvm_builder, args[0].type->llvm, args[0].value, "");
+            if (token_kind == TOKEN_SUB) {
+                args[0].type = &fn_spec->args[0].type;
+                args[0].value = compile_alloca(c, args[0].type->llvm);
+                LLVMBuildStore(c->llvm_builder, LLVMConstNull(args[0].type->llvm), args[0].value);
+                args[0].value = LLVMBuildLoad2(c->llvm_builder, args[0].type->llvm, args[0].value, "");
 
-            args[1].type = &fn_spec->args[1].type;
-            args[1].value = iota_a;
+                args[1].type = &fn_spec->args[1].type;
+                args[1].value = iota_a;
+            } else if (token_kind == TOKEN_BNOT) {
+                args[0].type = &fn_spec->args[0].type;
+                args[0].value = iota_a;
+            } else {
+                unreachable();
+            }
 
             set_debug_pos(c, n->token.pos);
             compile_optional_arguments(c, args, fn_spec, get_leftmost_token_of_node(n).pos);
             iota_result = compile_call(c, fn, args, fn_spec->args_count, false);
             arena_reset(&temp_arena, checkpoint);
-        } else if (type_is_float(*element)) {
-            iota_result = LLVMBuildFNeg(c->llvm_builder, iota_a, "");
         } else {
-            iota_result = LLVMBuildNeg(c->llvm_builder, iota_a, "");
+            if (token_kind == TOKEN_SUB) {
+                if (type_is_float(*element)) {
+                    iota_result = LLVMBuildFNeg(c->llvm_builder, iota_a, "");
+                } else {
+                    iota_result = LLVMBuildNeg(c->llvm_builder, iota_a, "");
+                }
+            } else if (token_kind == TOKEN_BNOT) {
+                iota_result = LLVMBuildNot(c->llvm_builder, iota_a, "");
+            } else {
+                unreachable();
+            }
         }
     }
 
-    if (bop.i) {
+    if (bop.i || token_kind == TOKEN_BNOT) {
         LLVMValueRef iota_store = *result;
         if (op.flat_array_count > iota_window) {
             iota_store = LLVMBuildGEP2(c->llvm_builder, element->llvm, iota_store, &iota, 1, "");
@@ -486,7 +500,6 @@ LLVMValueRef compile_arith_op(
         [TOKEN_BOR_SET] = {.i = LLVMBuildOr},
         [TOKEN_BAND_SET] = {.i = LLVMBuildAnd},
         [TOKEN_BXOR_SET] = {.i = LLVMBuildXor},
-
     };
 
     static_assert(COUNT_TOKENS == 95, "");
@@ -642,6 +655,10 @@ LLVMValueRef compile_arith_op(
             return LLVMBuildICmp(c->llvm_builder, bcmp.i, result, LLVMConstNull(LLVMTypeOf(result)), "");
         }
         return result;
+    }
+
+    if (token_kind == TOKEN_BNOT) {
+        return LLVMBuildNot(c->llvm_builder, a, "");
     }
 
     if (bop.i) {
