@@ -1,4 +1,4 @@
-Coord :: distinct C.int
+Coord :: C.int
 
 // Mostly for internal use, but this is the maximum supported coordinate value.
 MAXVAL :: 0x7FFFFFFF

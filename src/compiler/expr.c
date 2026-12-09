@@ -602,9 +602,6 @@ LLVMValueRef compile_expr_atom(Compiler *c, Node_Atom *atom, bool ref) {
     static_assert(COUNT_TOKENS == 95, "");
     switch (n->token.kind) {
     case TOKEN_INT:
-        if (type_is_float(n->type)) {
-            return LLVMConstReal(n->type.llvm, n->type.kind == TYPE_F32 ? n->token.as.f32 : n->token.as.f64);
-        }
         return LLVMConstInt(n->type.llvm, n->token.as.integer, type_is_signed(n->type));
 
     case TOKEN_BOOL:

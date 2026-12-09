@@ -116,6 +116,19 @@ Type type_assert_node(Compiler *c, Node *a, Node *b) {
         return a->type;
     }
 
+    // try_auto_cast() performs a type finalization, so avoid that.
+    if (type_kind_eq(b->type, TYPE_INT) && type_kind_eq(a->type, TYPE_FLOAT)) {
+        if (try_auto_cast(c, b, a->type, -1)) {
+            return a->type;
+        }
+    }
+
+    if (type_kind_eq(a->type, TYPE_INT) && type_kind_eq(b->type, TYPE_FLOAT)) {
+        if (try_auto_cast(c, a, b->type, -1)) {
+            return b->type;
+        }
+    }
+
     if (try_auto_cast(c, b, a->type, -1)) {
         return a->type;
     }

@@ -447,6 +447,7 @@ void cast_untyped(Compiler *c, Node *n, Type expected) {
         case TOKEN_INT:
             n->type = expected;
             if (type_is_float(expected)) {
+                n->token.kind = TOKEN_FLOAT;
                 if (type_kind_eq(n->type, TYPE_F32)) {
                     n->token.as.f32 = n->token.as.integer;
                 } else {

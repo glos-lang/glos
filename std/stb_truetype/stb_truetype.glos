@@ -664,4 +664,4 @@ case .WINDOWS
 }
 
 C     :: #import "C"
-stbrp :: #import "vendor/stb_rect_pack"
+stbrp :: #import "stb_rect_pack"
