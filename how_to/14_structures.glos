@@ -51,4 +51,7 @@ main :: () {
     a: struct { x: s32 }
     b: struct { x: s32 }
     a = b // Anonymous structure types are considered equal if their fields have the same types.
+
+    // You can use the 'offsetof()' operator to get the offset of a structure field.
+    println(offsetof(Vec3, z))
 }

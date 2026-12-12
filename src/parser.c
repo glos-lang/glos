@@ -874,7 +874,7 @@ static void local_assert(Parser *p, bool expected_is_local, Token token, const c
     }
 }
 
-static_assert(COUNT_TOKENS == 95, "");
+static_assert(COUNT_TOKENS == 96, "");
 static Node *parse_expr(Parser *p, Power mbp, bool groups_allowed, bool compounds_allowed, bool *should_be_switch) {
     Node_For *range_for = p->state.range_for; // Only lasts a singular level
     p->state.range_for = false;
@@ -1574,11 +1574,16 @@ static Node *parse_expr(Parser *p, Power mbp, bool groups_allowed, bool compound
     }
 
     case TOKEN_SIZEOF:
-    case TOKEN_TYPEOF: {
+    case TOKEN_TYPEOF:
+    case TOKEN_OFFSETOF: {
         node = node_alloc(p->module_current, NODE_UNARY, token);
         Node_Unary *unary = (Node_Unary *) node;
         expect_token(p, TOKEN_LPAREN);
         unary->value = parse_expr(p, POWER_SET, false, true, NULL);
+        if (token.kind == TOKEN_OFFSETOF) {
+            expect_token(p, TOKEN_COMMA);
+            unary->field = expect_token(p, TOKEN_IDENT);
+        }
         unary->end = expect_token(p, TOKEN_RPAREN);
     } break;
 

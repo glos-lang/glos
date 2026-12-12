@@ -1,0 +1,5 @@
+Vector2 :: struct {
+    x, y: f32
+}
+
+X :: offsetof(Vector2, foo)

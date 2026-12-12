@@ -19,7 +19,7 @@ static void check_whether_member_access_is_valid(Compiler *c, Node_Member *m) {
     }
 }
 
-static_assert(COUNT_TOKENS == 95, "");
+static_assert(COUNT_TOKENS == 96, "");
 static Operator check_assignment_lhs_for_arithmetics(Compiler *c, Node_Binary *binary, Node *n) {
     const Token_Kind op = binary->node.token.kind;
     if (op != TOKEN_SET && n->kind == NODE_INDEX) {
@@ -130,7 +130,7 @@ static void check_assignment(Compiler *c, Node_Binary *binary) {
 
 void check_expr_atom(Compiler *c, Node_Atom *atom, Ref_Kind ref, bool *is_ref_valid) {
     Node *n = (Node *) atom;
-    static_assert(COUNT_TOKENS == 95, "");
+    static_assert(COUNT_TOKENS == 96, "");
     switch (n->token.kind) {
     case TOKEN_INT:
         n->type = (Type) {.kind = TYPE_INT};
@@ -426,7 +426,7 @@ static void check_that_type_is_hashable(Compiler *c, Node *n, const Type *type, 
 
 void check_expr_unary(Compiler *c, Node_Unary *unary, bool *is_ref_valid) {
     Node *n = (Node *) unary;
-    static_assert(COUNT_TOKENS == 95, "");
+    static_assert(COUNT_TOKENS == 96, "");
     switch (n->token.kind) {
     case TOKEN_SUB:
         check_expr(c, unary->value, REF_NONE);
@@ -492,6 +492,36 @@ void check_expr_unary(Compiler *c, Node_Unary *unary, bool *is_ref_valid) {
         n->type = type_with_meta(unary->value->type);
         break;
 
+    case TOKEN_OFFSETOF: {
+        check_expr(c, unary->value, REF_NONE);
+        check_that_type_is_known(c, unary->value);
+        type_assert_type(c, unary->value);
+        if (unary->value->type.kind != TYPE_STRUCT || unary->value->type.ref) {
+            error_node_begin(EK_ERROR, unary->value);
+            fprintf(stderr, "Expected a structure type, got %s", type_to_cstr(type_without_meta(unary->value->type)));
+            if (unary->value->type.kind == TYPE_STRUCT) {
+                fprintf(stderr, ". Perhaps try dereferencing?");
+            }
+            error_finalize();
+            exit(c, 1);
+        }
+        const Type_Struct *spec = unary->value->type.spec.structt;
+
+        bool found = false;
+        for (size_t i = 0; i < spec->fields_count; i++) {
+            if (sv_eq(unary->field.sv, spec->fields[i].name)) {
+                found = true;
+                n->token.as.integer = compile_offsetof(c, &unary->value->type, i);
+                break;
+            }
+        }
+
+        if (!found) {
+            error_undefined_in(c, &unary->field, &unary->value->type, "field");
+        }
+        n->type = (Type) {.kind = TYPE_INT};
+    } break;
+
     default:
         unreachable();
     }
@@ -542,7 +572,7 @@ static bool check_expr_binary_equality(Compiler *c, Node_Binary *binary, Node *l
 
 void check_expr_binary(Compiler *c, Node_Binary *binary, bool check_children) {
     Node *n = (Node *) binary;
-    static_assert(COUNT_TOKENS == 95, "");
+    static_assert(COUNT_TOKENS == 96, "");
     switch (n->token.kind) {
     case TOKEN_ADD:
     case TOKEN_SUB:

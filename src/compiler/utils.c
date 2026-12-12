@@ -475,7 +475,7 @@ LLVMValueRef compile_arith_op(
 {
     LLVMTypeRef operand_type = LLVMTypeOf(a);
 
-    static_assert(COUNT_TOKENS == 95, "");
+    static_assert(COUNT_TOKENS == 96, "");
     static const Binary_Op bops[COUNT_TOKENS] = {
         [TOKEN_ADD] = {.i = LLVMBuildAdd, .f = LLVMBuildFAdd},
         [TOKEN_SUB] = {.i = LLVMBuildSub, .f = LLVMBuildFSub},
@@ -502,7 +502,7 @@ LLVMValueRef compile_arith_op(
         [TOKEN_BXOR_SET] = {.i = LLVMBuildXor},
     };
 
-    static_assert(COUNT_TOKENS == 95, "");
+    static_assert(COUNT_TOKENS == 96, "");
     static const Binary_Cmp bcmps[COUNT_TOKENS] = {
         [TOKEN_GT] = {.i = LLVMIntSGT, .u = LLVMIntUGT, .f = LLVMRealOGT},
         [TOKEN_GE] = {.i = LLVMIntSGE, .u = LLVMIntUGE, .f = LLVMRealOGE},

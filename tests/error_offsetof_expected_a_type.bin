@@ -1,0 +1,9 @@
+EXIT 1
+STDOUT 0
+
+STDERR 111
+tests/error_offsetof_expected_a_type.glos:1:15: Error: Expected a type, got 's64'
+
+    X :: offsetof(69, foo)
+
+

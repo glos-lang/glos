@@ -409,7 +409,7 @@ static bool lexer_read_if_rune_is_ident(Lexer *l) {
     return true;
 }
 
-static_assert(COUNT_TOKENS == 95, "");
+static_assert(COUNT_TOKENS == 96, "");
 Token lexer_iter(Lexer *l) {
     skip_whitespace(l);
 
@@ -555,6 +555,8 @@ Token lexer_iter(Lexer *l) {
             token.kind = TOKEN_SIZEOF;
         } else if (sv_match(token.sv, "typeof")) {
             token.kind = TOKEN_TYPEOF;
+        } else if (sv_match(token.sv, "offsetof")) {
+            token.kind = TOKEN_OFFSETOF;
         } else if (sv_match(token.sv, "inline")) {
             token.kind = TOKEN_INLINE;
         } else if (sv_match(token.sv, "distinct")) {

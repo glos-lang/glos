@@ -217,6 +217,7 @@ typedef struct {
 } Compiler;
 
 size_t compile_sizeof(Compiler *c, Type *type);
+size_t compile_offsetof(Compiler *c, Type *type, size_t index);
 void   compiler_build(Compiler *c, const char *output_path);
 
 #endif // COMPILER_H

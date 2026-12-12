@@ -87,6 +87,7 @@ typedef enum {
     TOKEN_RANGE,
     TOKEN_SIZEOF,
     TOKEN_TYPEOF,
+    TOKEN_OFFSETOF,
 
     TOKEN_INLINE,
     TOKEN_DISTINCT,

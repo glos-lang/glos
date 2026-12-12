@@ -699,8 +699,11 @@ typedef struct {
     Node  node;
     Node *value;
 
-    // For things like sizeof(), typeof()
+    // For things like sizeof(), typeof(), offsetof()
     Token end;
+
+    // For offsetof()
+    Token field;
 
     Operator overload;
 } Node_Unary;

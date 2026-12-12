@@ -1,0 +1,15 @@
+EXIT 1
+STDOUT 0
+
+STDERR 256
+tests/error_offsetof_undefined_field.glos:5:24: Error: Undefined field 'foo' in type 'Vector2'
+
+    X :: offsetof(Vector2, foo)
+
+tests/error_offsetof_undefined_field.glos:1:12: Note: Structure defined here
+
+    Vector2 :: struct {
+        x, y: f32
+    }
+
+

@@ -442,7 +442,7 @@ static_assert(COUNT_NODES == 35, "");
 void cast_untyped(Compiler *c, Node *n, Type expected) {
     switch (n->kind) {
     case NODE_ATOM: {
-        static_assert(COUNT_TOKENS == 95, "");
+        static_assert(COUNT_TOKENS == 96, "");
         switch (n->token.kind) {
         case TOKEN_INT:
             n->type = expected;
@@ -477,7 +477,7 @@ void cast_untyped(Compiler *c, Node *n, Type expected) {
     case NODE_UNARY: {
         Node_Unary *unary = (Node_Unary *) n;
         n->type = expected;
-        if (n->token.kind != TOKEN_SIZEOF) {
+        if (n->token.kind != TOKEN_SIZEOF && n->token.kind != TOKEN_OFFSETOF) {
             cast_untyped(c, unary->value, expected);
             if (n->token.kind == TOKEN_SUB) {
                 if (!type_is_numeric(n->type) && !type_is_pointer(n->type)) {

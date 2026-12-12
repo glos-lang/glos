@@ -123,6 +123,16 @@ size_t compile_sizeof(Compiler *c, Type *type) {
     return LLVMABISizeOfType(c->llvm_target_data, type->llvm);
 }
 
+size_t compile_offsetof(Compiler *c, Type *type, size_t index) {
+    if (!c->llvm_target_data) {
+        compiler_init_llvm_target_data(c);
+    }
+
+    compile_type(c, type);
+    assert(type->kind == TYPE_STRUCT);
+    return type->spec.structt->fields[index].offset;
+}
+
 void compiler_build(Compiler *c, const char *output_path) {
     const void *checkpoint = arena_alloc(&temp_arena, 0);
 

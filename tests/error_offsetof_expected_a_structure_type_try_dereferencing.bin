@@ -1,0 +1,9 @@
+EXIT 1
+STDOUT 0
+
+STDERR 188
+tests/error_offsetof_expected_a_structure_type_try_dereferencing.glos:5:15: Error: Expected a structure type, got '&Vector2'. Perhaps try dereferencing?
+
+    X :: offsetof(&Vector2, foo)
+
+
