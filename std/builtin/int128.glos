@@ -64,6 +64,16 @@ operator ~ :: inline (this: S128) -> S128 {
     return S128(not(I128(this)))
 }
 
+to_f64 :: (this: S128) -> f64 {
+    is_neg := is_neg(I128(this))
+    if is_neg {
+        this = S128(neg(I128(this)))
+    }
+
+    mag := f64(this.high) * 18446744073709551616.0 + f64(this.low)
+    return if is_neg then -mag else mag
+}
+
 operator + :: inline (this: U128, that: U128) -> U128 {
     return U128(add(I128(this), I128(that)))
 }
@@ -120,6 +130,16 @@ operator ~ :: inline (this: U128) -> U128 {
 
 @format :: (this: &U128, w: io.Writer, _: bool) -> s64, error {
     return format(I128(*this), w, false)
+}
+
+to_f64 :: (this: U128) -> f64 {
+    is_neg := is_neg(I128(this))
+    if is_neg {
+        this = U128(neg(I128(this)))
+    }
+
+    mag := f64(this.high) * 18446744073709551616.0 + f64(this.low)
+    return if is_neg then -mag else mag
 }
 
 #private...

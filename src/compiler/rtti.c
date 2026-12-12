@@ -353,6 +353,7 @@ static LLVMValueRef compile_type_info_finalize(Compiler *c, Type_Info_Compiler *
     tic->ti_fields[tic->ti_fields_iota++] =
         LLVMConstStructInContext(c->llvm_context, tic->tiv_fields, tic->tiv_fields_iota, false);
 
+    tic->type_info = ht_get(&c->type_info_cache, *tic->type);
     tic->ti_fields[tic->ti_fields_iota++] = //
         tic->type_info->format              //
             ? compile_fn(c, tic->type_info->format)

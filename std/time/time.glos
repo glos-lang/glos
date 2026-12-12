@@ -218,6 +218,10 @@ to_nanoseconds :: inline (this: Time) -> s64, bool {
     return s64(r.low), true
 }
 
+to_f64 :: inline (this: Time) -> f64 {
+    return S128(this).to_f64() / 1_000_000_000_000_000.0
+}
+
 to_calendar :: (this: Time, time_zone := Time_Zone.LOCAL) -> Calendar_Time, error {
     #if PLATFORM == .WINDOWS {
         ft, ok := this.to_filetime()
