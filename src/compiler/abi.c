@@ -449,6 +449,8 @@ void compile_call_begin(Compiler *c, Call_Compiler *call, Typed_LLVM_Value fn, s
         abi.args = arena_alloc(&temp_arena, abi.args_count * sizeof(*abi.args));
         compile_fn_type(c, *fn.type, &abi);
     }
+
+    call->fn_type_llvm_save = fn.type->llvm;
     fn.type->llvm = call->fn_spec->llvm;
     call->arg_values_start = c->arg_values.count;
 
@@ -635,6 +637,7 @@ LLVMValueRef compile_call_finalize(Compiler *c, Call_Compiler *call, bool raw, b
     c->arg_values.count = call->arg_values_start;
     arena_reset(&temp_arena, call->checkpoint);
 
+    call->fn.type->llvm = call->fn_type_llvm_save;
     if (memory) {
         if (ref) {
             return memory;

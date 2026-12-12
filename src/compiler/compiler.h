@@ -114,7 +114,9 @@ typedef struct {
     size_t    args_count;
 
     Typed_LLVM_Value fn;
-    const Type_Fn   *fn_spec;
+    LLVMTypeRef      fn_type_llvm_save;
+
+    const Type_Fn *fn_spec;
 } Call_Compiler;
 
 void         compile_call_begin(Compiler *c, Call_Compiler *call, Typed_LLVM_Value fn, size_t args_count);
