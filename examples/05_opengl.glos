@@ -12,11 +12,15 @@
 //     - OpenGL
 //
 
-vertices :: [?]f32 {
-    // Positions    Colors
-    -0.5, -0.5,     0.0, 1.0, 0.0,
-     0.5, -0.5,     0.0, 0.0, 1.0,
-     0.0,  0.5,     1.0, 0.0, 0.0,
+Vertex :: struct {
+    pos:   [2]f32
+    color: [3]f32
+}
+
+vertices :: [?]Vertex {
+    {{-0.5, -0.5}, {0.0, 1.0, 0.0}},
+    {{ 0.5, -0.5}, {0.0, 0.0, 1.0}},
+    {{ 0.0,  0.5}, {1.0, 0.0, 0.0}},
 }
 
 vertex_shader ::
@@ -67,31 +71,16 @@ main :: () {
 
     vbo: u32
     gl.GenBuffers(1, &vbo)
+    defer gl.DeleteBuffers(1, &vbo)
+
     gl.BindBuffer(gl.ARRAY_BUFFER, vbo)
     gl.BufferData(gl.ARRAY_BUFFER, sizeof(vertices), rawptr(vertices.data), gl.STATIC_DRAW)
 
-    vao: u32
-    gl.GenVertexArrays(1, &vao)
-    gl.BindVertexArray(vao)
-    gl.VertexAttribPointer(0, 2, gl.FLOAT, false, 5 * sizeof(f32), rawptr(0))
-    gl.EnableVertexAttribArray(0)
+    vao := gl.create_vertex_array(Vertex)
+    defer gl.DeleteVertexArrays(1, &vao)
 
-    gl.VertexAttribPointer(1, 3, gl.FLOAT, false, 5 * sizeof(f32), rawptr(2 * sizeof(f32)))
-    gl.EnableVertexAttribArray(1)
-
-    program: u32
+    program, _ := gl.create_shader_program_from_sources(vertex_shader, fragment_shader)
     defer gl.DeleteProgram(program)
-
-    {
-        vertex_shader := compile_shader(vertex_shader, gl.VERTEX_SHADER)
-        defer gl.DeleteShader(vertex_shader)
-
-        fragment_shader := compile_shader(fragment_shader, gl.FRAGMENT_SHADER)
-        defer gl.DeleteShader(fragment_shader)
-
-        program = link_shaders(vertex_shader, fragment_shader)
-        gl.UseProgram(program)
-    }
 
     for !bool(glfw.WindowShouldClose(window)) {
         w, h: s32
@@ -100,44 +89,14 @@ main :: () {
 
         gl.ClearColor(0.0, 0.0, 0.0, 1.0)
         gl.Clear(gl.COLOR_BUFFER_BIT)
+
+        gl.BindVertexArray(vao)
+        gl.UseProgram(program)
         gl.DrawArrays(gl.TRIANGLES, 0, 3)
 
         glfw.SwapBuffers(window)
         glfw.PollEvents()
     }
-}
-
-compile_shader :: (source: string, type: u32, location := #caller_location) -> u32 {
-    shader := gl.CreateShader(type)
-    length := s32(source.count)
-    gl.ShaderSource(shader, 1, &&s8(&source.data), &length)
-    gl.CompileShader(shader)
-
-    ok:  s32
-    log: [512]s8
-    gl.GetShaderiv(shader, gl.COMPILE_STATUS, &ok)
-    if ok == 0 {
-        gl.GetShaderInfoLog(shader, sizeof(log), null, log.data)
-        eprintln(location, strings.from_cstring(log.data))
-    }
-    return shader
-}
-
-link_shaders :: (shaders: ...u32, location := #caller_location) -> u32 {
-    program := gl.CreateProgram()
-    for _, shader := range shaders {
-        gl.AttachShader(program, shader)
-    }
-    gl.LinkProgram(program)
-
-    ok:  s32
-    log: [512]s8
-    gl.GetProgramiv(program, gl.LINK_STATUS, &ok)
-    if ok == 0 {
-        gl.GetProgramInfoLog(program, sizeof(log), null, log.data)
-        eprintln(location, strings.from_cstring(log.data))
-    }
-    return program
 }
 
 os      :: #import "os"

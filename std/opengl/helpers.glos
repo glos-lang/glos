@@ -1,0 +1,144 @@
+create_vertex_array :: (type: Type, location := #caller_location) -> u32 {
+    vao: u32
+    GenVertexArrays(1, &vao)
+    BindVertexArray(vao)
+
+    index: s64
+    iter(vao, type, &index, type.size, &location)
+
+    BindVertexArray(0)
+    return vao
+
+    iter :: (vao: u32, type: Type, index: &s64, size: s64, location: &Source_Code_Location, offset := 0, count := 1) {
+        v := type.variant
+        if v == {
+        case Type_Info_Boolean
+            add(vao, BOOL, index, size, offset, count)
+
+        case Type_Info_Integer
+            if type.size == {
+            case sizeof(s8);  add(vao, if v.signed then BYTE else UNSIGNED_BYTE, index, size, offset, count)
+            case sizeof(s16); add(vao, if v.signed then SHORT else UNSIGNED_SHORT, index, size, offset, count)
+            case sizeof(s32); add(vao, if v.signed then INT else UNSIGNED_INT, index, size, offset, count)
+            case;             panic("Cannot generate vertex attributes for '\{type}'", location = *location)
+            }
+
+        case Type_Info_Float
+            if type.size == {
+            case sizeof(f32); add(vao, FLOAT, index, size, offset, count)
+            case sizeof(f64); add(vao, DOUBLE, index, size, offset, count)
+            case;             panic("Cannot generate vertex attributes for '\{type}'", location = *location)
+            }
+
+        case Type_Info_Structure
+            assert(count == 1)
+            for i := range v.types.count {
+                iter(vao, v.types[i], index, size, location, offset + v.offsets[i], 1)
+            }
+
+        case Type_Info_Array
+            if v.underlying.variant == {
+            case Type_Info_Boolean, Type_Info_Integer, Type_Info_Float, Type_Info_Array
+                iter(vao, v.underlying, index, size, location, offset, count * v.count)
+
+            case
+                panic("Cannot generate vertex attributes for '\{type}'", location = *location)
+            }
+
+        case null
+            panic("Cannot generate vertex attributes for null", location = *location)
+
+        case
+            panic("Cannot generate vertex attributes for '\{type}'", location = *location)
+        }
+    }
+
+    add :: (vao: u32, type: u32, index: &s64, size: s64, offset: s64, count: s64) {
+        VertexAttribPointer(u32(*index), s32(count), type, false, s32(size), rawptr(offset))
+        EnableVertexAttribArray(u32(*index))
+        *index += 1
+    }
+}
+
+Shader_Type :: enum u32 {
+    NONE            = 0x0000
+    FRAGMENT        = 0x8B30
+    VERTEX          = 0x8B31
+    GEOMETRY        = 0x8DD9
+    COMPUTE         = 0x91B9
+    TESS_EVALUATION = 0x8E87
+    TESS_CONTROL    = 0x8E88
+}
+
+compile_shader :: (source: string, type: Shader_Type, location := #caller_location) -> u32, bool {
+    shader := CreateShader(u32(type))
+    length := s32(source.count)
+    ShaderSource(shader, 1, &&s8(&source.data), &length)
+    CompileShader(shader)
+
+    ok:  s32
+    log: [512]s8
+    GetShaderiv(shader, COMPILE_STATUS, &ok)
+    if ok == 0 {
+        GetShaderInfoLog(shader, sizeof(log), null, log.data)
+        eprint(location, strings.from_cstring(log.data))
+        return 0, false
+    }
+    return shader, true
+}
+
+link_shaders :: (shaders: ...u32, location := #caller_location) -> u32, bool {
+    program := CreateProgram()
+    for _, shader := range shaders {
+        AttachShader(program, shader)
+    }
+    LinkProgram(program)
+
+    ok:  s32
+    log: [512]s8
+    GetProgramiv(program, LINK_STATUS, &ok)
+    if ok == 0 {
+        GetProgramInfoLog(program, sizeof(log), null, log.data)
+        eprint(location, strings.from_cstring(log.data))
+        return 0, false
+    }
+    return program, true
+}
+
+create_shader_program_from_sources :: (vertex_source: string, fragment_source: string, location := #caller_location) -> u32, bool {
+    vertex_shader, ok := compile_shader(vertex_source, .VERTEX, location = location)
+    if !ok {
+        return 0, false
+    }
+    defer DeleteShader(vertex_shader)
+
+    fragment_shader, ok := compile_shader(fragment_source, .FRAGMENT, location = location)
+    if !ok {
+        return 0, false
+    }
+    defer DeleteShader(fragment_shader)
+
+    return link_shaders(vertex_shader, fragment_shader, location = location)
+}
+
+create_shader_program_from_files :: (vertex_path: string, fragment_path: string, location := #caller_location) -> u32, bool {
+    vertex_source, err := os.read_file(vertex_path)
+    if err != null {
+        eprintln(location, "Could not read file '\{vertex_path}': \{err}")
+        return 0, false
+    }
+    defer mem.free(vertex_source.data)
+
+    fragment_source, err := os.read_file(fragment_path)
+    if err != null {
+        eprintln(location, "Could not read file '\{fragment_path}': \{err}")
+        return 0, false
+    }
+    defer mem.free(fragment_source.data)
+
+    return create_shader_program_from_sources(string(vertex_source), string(fragment_source), location = location)
+}
+
+os      :: #import "os"
+mem     :: #import "memory"
+strings :: #import "strings"
