@@ -1,0 +1,8 @@
+main :: () {
+    foo(69)
+    foo(69, 420)
+}
+
+foo :: (x: s32, y := x) {
+    println(x, y)
+}

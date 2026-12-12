@@ -553,6 +553,12 @@ void compile_optional_arguments(Compiler *c, Typed_LLVM_Value *args, const Type_
                 LLVMBuildStructGEP2(c->llvm_builder, arg->type.llvm, memory, 2, ""));
 
             value = LLVMBuildLoad2(c->llvm_builder, arg->type.llvm, memory, "");
+        } else if (arg->default_value_from_arg_index) {
+            Typed_LLVM_Value from = args[arg->default_value_from_arg_index - 1];
+            if (LLVMGetInstructionOpcode(from.value) == LLVMLoad) {
+                from.value = LLVMBuildLoad2(c->llvm_builder, from.type->llvm, get_load_ptr(from.value), "");
+            }
+            value = from.value;
         } else {
             static_assert(COUNT_CONST_VALUES == 14, "");
             switch (arg->default_value->kind) {

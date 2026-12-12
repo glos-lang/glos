@@ -290,6 +290,9 @@ struct Type_Fn_Arg {
     // foo :: (x := variable) {}
     bool is_default_value_actually_a_var;
 
+    // foo :: (x: T, y := x) {}
+    size_t default_value_from_arg_index;
+
     // $A: B
     Node_Polymorph *polymorph;
 };

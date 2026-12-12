@@ -2978,12 +2978,15 @@ void check_fn(
                 } else {
                     if (define->expr->kind == NODE_ATOM && define->expr->token.kind == TOKEN_IDENT) {
                         Node_Atom *atom = (Node_Atom *) define->expr;
-                        if (atom->definition &&                             //
-                            !atom->definition->definition_spec->is_const && //
-                            !atom->definition->definition_spec->is_local)   //
-                        {
-                            it_arg->is_default_value_actually_a_var = true;
-                            it->definition_spec->const_value = const_value_var(atom->definition);
+                        if (atom->definition && !atom->definition->definition_spec->is_const) {
+                            if (atom->definition->definition_spec->is_local) {
+                                if (!atom->definition->definition_spec->polymorph) {
+                                    it_arg->default_value_from_arg_index = atom->definition->definition_spec->arg_index;
+                                }
+                            } else {
+                                it_arg->is_default_value_actually_a_var = true;
+                                it->definition_spec->const_value = const_value_var(atom->definition);
+                            }
                         }
                     } else if (define->expr->kind == NODE_MEMBER) {
                         Node_Member *member = (Node_Member *) define->expr;
@@ -2995,7 +2998,7 @@ void check_fn(
                         }
                     }
 
-                    if (!it_arg->is_default_value_actually_a_var) {
+                    if (!it_arg->is_default_value_actually_a_var && !it_arg->default_value_from_arg_index) {
                         it->definition_spec->const_value = eval_const_expr(c, define->expr, false, false);
                     }
                     it_arg->default_value = &it->definition_spec->const_value;
