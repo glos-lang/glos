@@ -1,0 +1,58 @@
+free :: inline (this: &Texture) {
+    gl.DeleteTextures(1, &u32(this))
+    *this = 0
+}
+
+load_texture_from_file :: (path: string) -> Texture, error {
+    path := strings.to_cstring(path, temporary_allocator)?
+    defer temporary_allocator.rewind(rawptr(path))
+
+    width, height, channels: C.int
+    data := rawptr(stbi.load(path, &width, &height, &channels, 0))
+    if data == null {
+        C.get_errno()?
+    }
+    defer stbi.image_free(data)
+
+    texture: u32
+    gl.GenTextures(1, &texture)
+    gl.BindTexture(gl.TEXTURE_2D, texture)
+
+    gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+
+    internal_format: s32 = gl.RGBA8
+    data_format:     u32 = gl.RGBA
+    if channels == {
+    case 1
+        internal_format = gl.R8
+        data_format     = gl.RED
+        swizzle_mask   :: []s32 {gl.RED, gl.RED, gl.RED, gl.ONE}
+        gl.TexParameteriv(gl.TEXTURE_2D, gl.TEXTURE_SWIZZLE_RGBA, swizzle_mask.data)
+        gl.PixelStorei(gl.UNPACK_ALIGNMENT, 1)
+
+    case 2
+        internal_format = gl.RG8
+        data_format     = gl.RG
+        swizzle_mask   :: []s32 {gl.RED, gl.RED, gl.RED, gl.GREEN}
+        gl.TexParameteriv(gl.TEXTURE_2D, gl.TEXTURE_SWIZZLE_RGBA, swizzle_mask.data)
+        gl.PixelStorei(gl.UNPACK_ALIGNMENT, 1)
+
+    case 3
+        internal_format = gl.RGB8
+        data_format     = gl.RGB
+        gl.PixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    }
+
+    gl.TexImage2D(gl.TEXTURE_2D, 0, internal_format, width, height, 0, data_format, gl.UNSIGNED_BYTE, data)
+    gl.GenerateMipmap(gl.TEXTURE_2D)
+
+    gl.BindTexture(gl.TEXTURE_2D, 0)
+    return Texture(texture), null
+}
+
+C       :: #import "C"
+stbi    :: #import "stb_image"
+strings :: #import "strings"

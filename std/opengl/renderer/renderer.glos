@@ -1,0 +1,155 @@
+Vector2 :: [2]f32
+Vector3 :: [3]f32
+Vector4 :: [4]f32
+
+Vertex :: struct {
+    pos:   Vector3
+    color: Vector4
+    uv:    Vector2
+}
+
+Texture :: distinct u32
+
+begin :: (width: s32, height: s32) {
+    if r.vertices.data == null {
+        r.vertices = vb
+
+        gl.GenBuffers(1, &r.vbo)
+        gl.BindBuffer(gl.ARRAY_BUFFER, r.vbo)
+        gl.BufferData(gl.ARRAY_BUFFER, MAX_VERTICES * sizeof(r.vertices[0]), null, gl.DYNAMIC_DRAW)
+
+        r.vao = gl.create_vertex_array(Vertex)
+        gl.BindBuffer(gl.ARRAY_BUFFER, 0)
+
+        r.color_shader, _  = gl.create_shader_program_from_sources(string(#embed "color.vert"), string(#embed "color.frag"))
+        r.color_projection = gl.GetUniformLocation(r.color_shader, "projection")
+
+        r.texture_shader, _  = gl.create_shader_program_from_sources(string(#embed "texture.vert"), string(#embed "texture.frag"))
+        r.texture_sampler    = gl.GetUniformLocation(r.texture_shader, "sampler")
+        r.texture_projection = gl.GetUniformLocation(r.texture_shader, "projection")
+    }
+
+    r.width  = width
+    r.height = height
+    gl.Viewport(0, 0, width, height)
+
+    r.vertices.count = 0
+}
+
+end :: (location := #caller_location) {
+    if r.vertices.count == 0 {
+        return
+    }
+
+    if r.shader == 0 {
+        panic("A shader must be used", location = location)
+    }
+
+    ortho := [16]f32 {
+         2.0 / f32(r.width),  0.0,                  0.0, 0.0,
+         0.0,                -2.0 / f32(r.height),  0.0, 0.0,
+         0.0,                 0.0,                 -1.0, 0.0,
+        -1.0,                 1.0,                  0.0, 1.0
+    }
+
+    gl.BindBuffer(gl.ARRAY_BUFFER, r.vbo)
+    gl.BufferSubData(gl.ARRAY_BUFFER, 0, r.vertices.count * sizeof(r.vertices[0]), rawptr(r.vertices.data))
+    gl.BindVertexArray(r.vao)
+    gl.UseProgram(r.shader)
+    gl.UniformMatrix4fv(r.projection, 1, false, ortho.data)
+    gl.DrawArrays(gl.TRIANGLES, 0, s32(r.vertices.count))
+
+    r.vertices.count = 0
+    r.shader         = 0
+    r.texture        = 0
+    r.projection     = 0
+}
+
+use_color_shader :: inline () {
+    if r.shader != r.color_shader then end()
+    r.shader     = r.color_shader
+    r.projection = r.color_projection
+}
+
+use_texture_shader :: inline (texture: Texture) {
+    if r.shader != r.texture_shader || r.texture != texture then end()
+    r.shader     = r.texture_shader
+    r.texture    = texture
+    r.projection = r.texture_projection
+
+    gl.Uniform1i(r.texture_sampler, 0)
+    gl.ActiveTexture(gl.TEXTURE0)
+    gl.BindTexture(gl.TEXTURE_2D, u32(texture))
+}
+
+clear_background :: inline (color: Vector4) {
+    gl.ClearColor(color.r, color.g, color.b, color.a)
+    gl.Clear(gl.COLOR_BUFFER_BIT)
+}
+
+push_vertex :: inline (vs: ...Vertex) {
+    if r.vertices.count + vs.count > MAX_VERTICES {
+        end()
+    }
+
+    mem.copy(mem.offset(r.vertices.data, r.vertices.count), vs.data, vs.count)
+    r.vertices.count += vs.count
+}
+
+draw_triangle :: inline (
+    p0: Vector3, p1: Vector3, p2: Vector3,
+    c0: Vector4, c1 := c0, c2 := c0,
+    uv0 := Vector2 {}, uv1 := Vector2 {}, uv2 := Vector2 {},
+) {
+    push_vertex(
+        {p0, c0, uv0},
+        {p1, c1, uv1},
+        {p2, c2, uv2},
+    )
+}
+
+draw_quad :: inline (
+    p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3,
+    c0: Vector4, c1 := c0, c2 := c0, c3 := c0,
+    uv0 := Vector2 {0, 0}, uv1 := Vector2 {1, 0}, uv2 := Vector2 {1, 1}, uv3 := Vector2 {0, 1},
+) {
+    push_vertex(
+        {p0, c0, uv0},
+        {p1, c1, uv1},
+        {p2, c2, uv2},
+
+        {p2, c2, uv2},
+        {p3, c3, uv3},
+        {p0, c0, uv0},
+    )
+}
+
+#private...
+
+MAX_VERTICES :: 16 * 1024
+
+Renderer :: struct {
+    width:  s32
+    height: s32
+
+    vao:      u32
+    vbo:      u32
+    vertices: []Vertex
+
+    shader:     u32
+    texture:    Texture
+    projection: s32
+
+    color_shader:     u32
+    color_projection: s32
+
+    texture_shader:     u32
+    texture_sampler:    s32
+    texture_projection: s32
+}
+
+r:  Renderer
+vb: [MAX_VERTICES]Vertex
+
+gl  :: #import "opengl"
+mem :: #import "memory"
