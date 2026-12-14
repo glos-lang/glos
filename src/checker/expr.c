@@ -2094,6 +2094,12 @@ void check_expr_call(Compiler *c, Node_Call *call) {
                 call->type_cast = TYPE_CAST_POINTER_TO_SLICE;
             } else if (type_eq(*to_type, (Type) {.kind = TYPE_ERROR}) && type_is_error_enum(*from_type)) {
                 same = true;
+            } else if (                                                     //
+                type_eq(*to_type, (Type) {.kind = TYPE_STRING}) &&          //
+                (type_eq(*from_type, (Type) {.kind = TYPE_S8, .ref = 1}) || //
+                 type_eq(*from_type, (Type) {.kind = TYPE_U8, .ref = 1})))  //
+            {
+                call->type_cast = TYPE_CAST_CSTRING_TO_STRING;
             } else {
                 Type s8_type = {.kind = TYPE_S8};
                 Type s8_slice_type = {

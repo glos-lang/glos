@@ -212,6 +212,10 @@ typedef struct {
     // }
     LLVMTypeRef llvm_dynamic_array_or_map_type;
 
+    // strlen
+    LLVMTypeRef  llvm_strlen_fn_type;
+    LLVMValueRef llvm_strlen_fn_value;
+
     // llvm.vector.reduce.and
     unsigned int llvm_vector_reduce_and_intrinsic;
 } Compiler;

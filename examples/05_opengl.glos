@@ -15,7 +15,7 @@
 
 main :: () {
     glfw.SetErrorCallback((code: s32, description: &s8) {
-        eprintln("Error: GLFW: \{strings.from_cstring(description)}")
+        eprintln("Error: GLFW: \{string(description)}")
     })
 
     glfw.Init()
@@ -65,9 +65,7 @@ main :: () {
     }
 }
 
-os      :: #import "os"
-strings :: #import "strings"
-
+os   :: #import "os"
 gl   :: #import "opengl"
 glr  :: #import "opengl/renderer"
 glfw :: #import "glfw"

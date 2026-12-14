@@ -1963,7 +1963,7 @@ LLVMValueRef compile_expr_call(Compiler *c, Node_Call *call, bool ref) {
             return compile_expr(c, from, ref);
         }
 
-        static_assert(COUNT_TYPE_CASTS == 7, "");
+        static_assert(COUNT_TYPE_CASTS == 8, "");
         switch (call->type_cast) {
         case TYPE_CAST_NORMAL: {
             LLVMValueRef from_value = compile_expr(c, from, false);
@@ -2035,7 +2035,46 @@ LLVMValueRef compile_expr_call(Compiler *c, Node_Call *call, bool ref) {
             LLVMBuildStore(
                 c->llvm_builder, count, LLVMBuildStructGEP2(c->llvm_builder, c->llvm_slice_type, slice, 1, ""));
             return ref ? slice : LLVMBuildLoad2(c->llvm_builder, n->type.llvm, slice, "");
-        } break;
+        }
+
+        case TYPE_CAST_CSTRING_TO_STRING: {
+            LLVMValueRef ptr = compile_expr(c, from, false);
+            LLVMValueRef string = compile_alloca(c, c->llvm_slice_type);
+            LLVMBuildStore(c->llvm_builder, ptr, string);
+
+            LLVMTypeRef ptr_type = LLVMPointerTypeInContext(c->llvm_context, 0);
+            LLVMTypeRef i64_type = LLVMInt64TypeInContext(c->llvm_context);
+
+            LLVMValueRef      is_null = LLVMBuildICmp(c->llvm_builder, LLVMIntEQ, ptr, LLVMConstNull(ptr_type), "");
+            LLVMBasicBlockRef null_block = LLVMAppendBasicBlockInContext(c->llvm_context, c->llvm_fn, "");
+            LLVMBasicBlockRef not_null_block = LLVMAppendBasicBlockInContext(c->llvm_context, c->llvm_fn, "");
+            LLVMBasicBlockRef merge_block = LLVMAppendBasicBlockInContext(c->llvm_context, c->llvm_fn, "");
+            LLVMBuildCondBr(c->llvm_builder, is_null, null_block, not_null_block);
+
+            LLVMPositionBuilderAtEnd(c->llvm_builder, null_block);
+            LLVMValueRef null_value = LLVMConstNull(i64_type);
+            LLVMBuildBr(c->llvm_builder, merge_block);
+
+            LLVMPositionBuilderAtEnd(c->llvm_builder, not_null_block);
+            if (!c->llvm_strlen_fn_value) {
+                c->llvm_strlen_fn_type = LLVMFunctionType(i64_type, &ptr_type, 1, false);
+                c->llvm_strlen_fn_value =
+                    LLVMGetOrInsertFunction(c->llvm_module, "strlen", strlen("strlen"), c->llvm_strlen_fn_type);
+            }
+
+            LLVMValueRef not_null_value =
+                LLVMBuildCall2(c->llvm_builder, c->llvm_strlen_fn_type, c->llvm_strlen_fn_value, &ptr, 1, "");
+            LLVMBuildBr(c->llvm_builder, merge_block);
+
+            LLVMPositionBuilderAtEnd(c->llvm_builder, merge_block);
+            LLVMValueRef      phi_values[] = {null_value, not_null_value};
+            LLVMBasicBlockRef phi_blocks[] = {null_block, not_null_block};
+            LLVMValueRef      count = llvm_build_phi(c, ptr_type, phi_values, phi_blocks, len(phi_blocks));
+
+            LLVMBuildStore(
+                c->llvm_builder, count, LLVMBuildStructGEP2(c->llvm_builder, c->llvm_slice_type, string, 1, ""));
+            return ref ? string : LLVMBuildLoad2(c->llvm_builder, n->type.llvm, string, "");
+        }
 
         default:
             unreachable();

@@ -130,7 +130,11 @@ main :: () {
     // The function 'to_cstring' allocates dynamic memory at runtime using the default allocator.
     //
     // Memory allocation can fail, so use the '!' operator to panic. Errors values will be described in a later document.
-    puts(strings.to_cstring(s)!)
+    cstr := strings.to_cstring(s)!
+    puts(cstr)
+
+    // You can convert a C-string to a sized Glos string using a simple cast.
+    println(string(cstr))
     println()
 
     // Lastly, let's look at raw strings. They start with a '\' character and continue till the end of the line

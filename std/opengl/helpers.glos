@@ -81,7 +81,7 @@ compile_shader :: (source: string, type: Shader_Type, location := #caller_locati
     GetShaderiv(shader, COMPILE_STATUS, &ok)
     if ok == 0 {
         GetShaderInfoLog(shader, sizeof(log), null, log.data)
-        eprint(location, strings.from_cstring(log.data))
+        eprint(location, string(log.data))
         return 0, false
     }
     return shader, true
@@ -99,7 +99,7 @@ link_shaders :: (shaders: ...u32, location := #caller_location) -> u32, bool {
     GetProgramiv(program, LINK_STATUS, &ok)
     if ok == 0 {
         GetProgramInfoLog(program, sizeof(log), null, log.data)
-        eprint(location, strings.from_cstring(log.data))
+        eprint(location, string(log.data))
         return 0, false
     }
     return program, true

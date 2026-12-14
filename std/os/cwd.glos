@@ -26,7 +26,7 @@ getcwd :: (allocator := default_allocator) -> string, error {
             capacity *= 2
         }
 
-        src := strings.from_cstring(&C.char(checkpoint))
+        src := string(&C.char(checkpoint))
         dst := string(mem.new_array(u8, src.count, zeroed = false, allocator = allocator)?)
         mem.copy(dst.data, src.data, src.count)
         return dst, null

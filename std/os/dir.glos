@@ -283,7 +283,7 @@ range :: (this: &Dir_Iter, state: &struct {}) -> &Dir_Entry, error, bool {
                 continue
             }
 
-            name := strings.from_cstring(&C.char(it.ent.name.data))
+            name := string(&C.char(it.ent.name.data))
             if name == "." || name == ".." {
                 it.ent = null
                 continue

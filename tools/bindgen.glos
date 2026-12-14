@@ -130,7 +130,7 @@ emit_node :: (c: CXCursor, parent: CXCursor, data: rawptr) -> CXChildVisitResult
 
         name := clang_getCursorSpelling(c)
         defer clang_disposeString(name)
-        name := strings.from_cstring(clang_getCString(name))
+        name := string(clang_getCString(name))
 
         if funcs.contains(name) {
             return .Continue
@@ -156,7 +156,7 @@ emit_node :: (c: CXCursor, parent: CXCursor, data: rawptr) -> CXChildVisitResult
 
             name := clang_getCursorSpelling(it)
             defer clang_disposeString(name)
-            name := strings.from_cstring(clang_getCString(name))
+            name := string(clang_getCString(name))
 
             if is_keyword(name) || name == "" {
                 wprint(&sb, "_\{name}: \{type}")
@@ -226,7 +226,7 @@ emit_node :: (c: CXCursor, parent: CXCursor, data: rawptr) -> CXChildVisitResult
 
             name := clang_getCursorSpelling(c)
             defer clang_disposeString(name)
-            name := strings.from_cstring(clang_getCString(name))
+            name := string(clang_getCString(name))
 
             if is_keyword(name) {
                 wprintln(&sb, "    #link \"\{name}\"")
@@ -239,7 +239,7 @@ emit_node :: (c: CXCursor, parent: CXCursor, data: rawptr) -> CXChildVisitResult
     case .TypedefDecl
         name := clang_getCursorSpelling(c)
         defer clang_disposeString(name)
-        name := strings.from_cstring(clang_getCString(name))
+        name := string(clang_getCString(name))
 
         underlying := clang_getTypedefDeclUnderlyingType(c).unwrap()
         if underlying.kind == .Enum || underlying.kind == .Record {
@@ -260,7 +260,7 @@ emit_node :: (c: CXCursor, parent: CXCursor, data: rawptr) -> CXChildVisitResult
 
             tag := clang_getCursorSpelling(decl)
             defer clang_disposeString(tag)
-            tag := strings.from_cstring(clang_getCString(tag))
+            tag := string(clang_getCString(tag))
 
             if tag == name {
                 return .Continue
@@ -368,7 +368,7 @@ emit_enum :: (c: CXCursor, name := "") {
 
             name := clang_getCursorSpelling(c)
             defer clang_disposeString(name)
-            name := strings.from_cstring(clang_getCString(name))
+            name := string(clang_getCString(name))
 
             if is_keyword(name) {
                 wprint(&sb, "    _\{name} = ")
@@ -420,7 +420,7 @@ emit_union :: (c: CXCursor, name := "") {
 
             name := clang_getCursorSpelling(c)
             defer clang_disposeString(name)
-            name := strings.from_cstring(clang_getCString(name))
+            name := string(clang_getCString(name))
 
             if is_keyword(name) {
                 wprint(&sb, "    _\{name}")
@@ -471,7 +471,7 @@ emit_struct :: (c: CXCursor, name := "") {
 
             name := clang_getCursorSpelling(c)
             defer clang_disposeString(name)
-            name := strings.from_cstring(clang_getCString(name))
+            name := string(clang_getCString(name))
 
             if is_keyword(name) {
                 wprint(&sb, "    _\{name}")
@@ -494,7 +494,7 @@ emit_struct :: (c: CXCursor, name := "") {
 emit_comment :: (c: CXCursor, sb: &strings.Builder, newline: bool, indent: bool) {
     comment := clang_Cursor_getRawCommentText(c)
     defer clang_disposeString(comment)
-    comment := strings.from_cstring(clang_getCString(comment))
+    comment := string(clang_getCString(comment))
 
     first := true
     for comment != "" {
@@ -559,7 +559,7 @@ Function_Type :: struct {
 
             if name := data.name; name == CXString {
                 defer clang_disposeString(name)
-                name := strings.from_cstring(clang_getCString(name))
+                name := string(clang_getCString(name))
 
                 if is_keyword(name) || name == "" {
                     n += wprint(w, '_')?
@@ -603,7 +603,7 @@ CXCursor :: struct {
 is_anon :: (this: CXCursor) -> bool {
     s := clang_getCursorSpelling(this)
     defer clang_disposeString(s)
-    s := strings.from_cstring(clang_getCString(s))
+    s := string(clang_getCString(s))
     return strings.contains(s, "(unnamed") || strings.contains(s, "(anonymous")
 }
 
@@ -673,7 +673,7 @@ CXString :: struct {
 
 @format :: (this: &CXString, w: io.Writer, nested: bool) -> s64, error {
     defer clang_disposeString(*this)
-    return w.write([]u8(strings.from_cstring(clang_getCString(*this))))
+    return w.write([]u8(string(clang_getCString(*this))))
 }
 
 CXType :: struct {
@@ -748,7 +748,7 @@ is_signed :: (this: CXType) -> bool {
 
         name := clang_getCursorSpelling(decl)
         defer clang_disposeString(name)
-        name := strings.from_cstring(clang_getCString(name))
+        name := string(clang_getCString(name))
 
         if real.kind == .ConstantArray && decay_save && name != "va_list" {
             n += wprint(w, "&\{clang_getArrayElementType(real)}")?

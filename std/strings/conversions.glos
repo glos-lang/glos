@@ -8,13 +8,6 @@ to_cstring :: (s: string, allocator := default_allocator) -> &C.char, error {
     return p, null
 }
 
-from_cstring :: (s: &C.char) -> string {
-    if s == null {
-        return ""
-    }
-    return string([]C.char(s, C.strlen(s)))
-}
-
 to_s64 :: (s: string, base := 10) -> s64, error {
     cstr := to_cstring(s, temporary_allocator)?
     defer temporary_allocator.rewind(rawptr(cstr))
