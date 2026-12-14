@@ -31,7 +31,7 @@ add :: (this: &Flags, v: Var, name: string, description: string, location := #ca
         panic("Invalid flag name \{Quote {name}}: Cannot be empty", location = location)
     }
 
-    if name == "" || strings.begins_with(name, "-") {
+    if name == "" || name.begins_with("-") {
         panic("Invalid flag name \{Quote {name}}: Cannot start with '-'", location = location)
     }
 
@@ -67,11 +67,11 @@ parse :: (this: &Flags, args: []string, location := #caller_location) {
     this.left = args
     for this.argn < args.count {
         arg := args[this.argn]
-        if !strings.begins_with(arg, "-") then break
+        if !arg.begins_with("-") then break
         this.argn += 1
 
         flag := arg[1..]
-        if strings.begins_with(flag, "-") then flag = flag[1..]
+        if flag.begins_with("-") then flag = flag[1..]
         if flag == ""            then break
 
         if this.defs.contains(flag) {
@@ -92,7 +92,7 @@ parse :: (this: &Flags, args: []string, location := #caller_location) {
 
             get_s64 :: (f: &Flags, args: []string, arg: string) -> s64 {
                 value  := get_string(f, args, arg)
-                n, err := strings.to_s64(value)
+                n, err := value.to_s64()
                 if err != null {
                     eprintln("Error: Invalid int \{Quote {value}}")
                     eprintln()
@@ -104,7 +104,7 @@ parse :: (this: &Flags, args: []string, location := #caller_location) {
 
             get_u64 :: (f: &Flags, args: []string, arg: string) -> u64 {
                 value  := get_string(f, args, arg)
-                n, err := strings.to_u64(value)
+                n, err := value.to_u64()
                 if err != null {
                     eprintln("Error: Invalid uint \{Quote {value}}")
                     eprintln()
@@ -116,7 +116,7 @@ parse :: (this: &Flags, args: []string, location := #caller_location) {
 
             get_f64 :: (f: &Flags, args: []string, arg: string) -> f64 {
                 value  := get_string(f, args, arg)
-                n, err := strings.to_f64(value)
+                n, err := value.to_f64()
                 if err != null {
                     eprintln("Error: Invalid float \{Quote {value}}")
                     f.usage(os.stderr)
@@ -197,7 +197,7 @@ usage :: (this: &Flags, w: io.Writer, location := #caller_location) {
 
         for desc := desc; desc != "" {
             line: string
-            line, desc, _ = strings.split(desc, '\n')
+            line, desc, _ = desc.split('\n')
             wprintln(w, "        \{line}")
         }
 
@@ -284,8 +284,7 @@ Quote :: struct {
     return n, null
 }
 
-io      :: #import "io"
-os      :: #import "os"
-fmt     :: #import "fmt"
-mem     :: #import "memory"
-strings :: #import "strings"
+io  :: #import "io"
+os  :: #import "os"
+fmt :: #import "fmt"
+mem :: #import "memory"

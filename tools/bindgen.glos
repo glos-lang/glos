@@ -35,7 +35,7 @@ main :: () {
 
     tu := clang_parseTranslationUnit(
         clang_createIndex(0, 0),
-        strings.to_cstring(input)!,
+        input.to_cstring()!,
         args.data,
         s32(args.count),
         null,
@@ -135,7 +135,7 @@ emit_node :: (c: CXCursor, parent: CXCursor, data: rawptr) -> CXChildVisitResult
         if funcs.contains(name) {
             return .Continue
         }
-        funcs[strings.clone(name)!] = {}
+        funcs[name.clone()!] = {}
 
         emit_prelude(c, true)
         if is_keyword(name) {
@@ -291,7 +291,7 @@ emit_node :: (c: CXCursor, parent: CXCursor, data: rawptr) -> CXChildVisitResult
         if alias := string(sb[start..]); aliases.contains(alias) {
             sb.count = save
         } else {
-            aliases[strings.clone(alias)!] = {}
+            aliases[alias.clone()!] = {}
         }
 
     case
@@ -507,12 +507,12 @@ emit_comment :: (c: CXCursor, sb: &strings.Builder, newline: bool, indent: bool)
         }
 
         line: string
-        line, comment, _ = strings.split(comment, '\n')
+        line, comment, _ = comment.split('\n')
         if indent {
             wprint(sb, "    ")
         }
 
-        wprintln(sb, strings.trim_right(line, '\r'))
+        wprintln(sb, line.trim_right('\r'))
     }
 }
 
@@ -604,7 +604,7 @@ is_anon :: (this: CXCursor) -> bool {
     s := clang_getCursorSpelling(this)
     defer clang_disposeString(s)
     s := string(clang_getCString(s))
-    return strings.contains(s, "(unnamed") || strings.contains(s, "(anonymous")
+    return s.contains("(unnamed") || s.contains("(anonymous")
 }
 
 @hash :: inline (this: CXCursor, h: &hash.Hasher) {

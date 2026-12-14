@@ -1,7 +1,7 @@
 File :: distinct rawptr
 
 open_file :: (path: string, flags := Open_Flag.RDONLY | Open_Flag.TEXT, perm := u32(0o666)) -> File, error {
-    path := strings.to_cstring(path, temporary_allocator)?
+    path := path.to_temp_cstring()?
     defer temporary_allocator.rewind(rawptr(path))
 
     fd := open(path, C.int(flags), C.uint(perm))
@@ -44,9 +44,9 @@ open_file :: (path: string, flags := Open_Flag.RDONLY | Open_Flag.TEXT, perm := 
 create_file :: (path: string, flags := Open_Flag.TEXT, perm := u32(0o666), create_parent_dirs := false) -> File, error {
     if create_parent_dirs {
         #if PLATFORM == .WINDOWS {
-            n, found := strings.find(path, []rune{'/', '\\'}, reverse = true)
+            n, found := path.find([]rune{'/', '\\'}, reverse = true)
         } else {
-            n, found := strings.find(path, '/', reverse = true)
+            n, found := path.find('/', reverse = true)
         }
 
         if found {

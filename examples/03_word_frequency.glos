@@ -34,7 +34,7 @@ main :: () {
 
     for contents := string(contents); contents != "" {
         word: string
-        word, contents, _ = strings.split(contents, (r: rune) -> bool {
+        word, contents, _ = contents.split((r: rune) -> bool {
             return !unicode.is_alpha(r)
         })
 
@@ -57,5 +57,4 @@ main :: () {
 
 os      :: #import "os"
 mem     :: #import "memory"
-strings :: #import "strings"
 unicode :: #import "unicode"

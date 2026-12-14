@@ -34,13 +34,12 @@ get_error :: () -> Error {
         defer temporary_allocator.rewind(rawptr(s.data))
 
         if err == null {
-            return wprint(w, strings.trim_right(strings.trim_right(s), '.'))
+            return wprint(w, s.trim_right().trim_right('.'))
         }
     }
 
     return wprint(w, "E\{err}")
 }
 
-io      :: #import "io"
-utf16   :: #import "unicode/utf16"
-strings :: #import "strings"
+io    :: #import "io"
+utf16 :: #import "unicode/utf16"

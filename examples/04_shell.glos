@@ -58,7 +58,7 @@ eval :: (this: &Shell) -> error {
 
     for line := string(this.sb[..]); line != "" {
         it: string
-        it, line, _ = strings.split(line)
+        it, line, _ = line.split()
 
         if it == "" then continue
         if it == "|" {

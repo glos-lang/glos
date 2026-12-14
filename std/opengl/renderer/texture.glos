@@ -4,7 +4,7 @@ free :: inline (this: &Texture) {
 }
 
 load_texture_from_file :: (path: string) -> Texture, error {
-    path := strings.to_cstring(path, temporary_allocator)?
+    path := path.to_temp_cstring()?
     defer temporary_allocator.rewind(rawptr(path))
 
     width, height, channels: C.int
@@ -55,4 +55,3 @@ load_texture_from_file :: (path: string) -> Texture, error {
 
 C       :: #import "C"
 stbi    :: #import "stb_image"
-strings :: #import "strings"

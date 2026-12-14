@@ -139,6 +139,5 @@ create_shader_program_from_files :: (vertex_path: string, fragment_path: string,
     return create_shader_program_from_sources(string(vertex_source), string(fragment_source), location = location)
 }
 
-os      :: #import "os"
-mem     :: #import "memory"
-strings :: #import "strings"
+os  :: #import "os"
+mem :: #import "memory"

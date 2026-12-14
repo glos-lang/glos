@@ -42,7 +42,7 @@ setcwd :: (path: string) -> error {
             return win.get_error()
         }
     } else {
-        path := strings.to_cstring(path, temporary_allocator)?
+        path := path.to_temp_cstring()?
         defer temporary_allocator.rewind(rawptr(path))
 
         if posix.chdir(path) != 0 {

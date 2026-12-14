@@ -10,20 +10,40 @@ to_string :: (this: &Builder, from := 0, rewind := true, allocator := default_al
         panic("Bounds Check Failed: Index \{from} is invalid since length is \{this.count}", location = location)
     }
 
-    s := string(mem.clone_array(this[from..], allocator = allocator)?)
+    s := string(this[from..]).clone(allocator = allocator)?
     if rewind {
         this.count = from
     }
     return s, null
 }
 
-to_cstring :: inline (this: &Builder, from := 0, rewind := true, allocator := default_allocator, location := #caller_location) -> &C.char, error {
-    this.write([]u8("\0"))?
-    return &C.char(this.to_string(from = from, rewind = rewind, allocator = allocator, location = location)?.data), null
+to_cstring :: (this: &Builder, from := 0, rewind := true, allocator := default_allocator, location := #caller_location) -> &C.char, error {
+    if from > this.count {
+        panic("Bounds Check Failed: Index \{from} is invalid since length is \{this.count}", location = location)
+    }
+
+    s := string(this[from..]).to_cstring(allocator = allocator)?
+    if rewind {
+        this.count = from
+    }
+    return s, null
+}
+
+to_temp_cstring :: inline (this: &Builder, from := 0, rewind := true, location := #caller_location) -> &C.char, error {
+    return this.to_cstring(from = from, rewind = rewind, allocator = temporary_allocator, location = location)
+}
+
+print :: inline (vs: ...fmt.Format, allocator := default_allocator) -> string, error {
+    sb: Builder
+    defer sb.free()
+    wprint(&sb, ...vs)?
+    return sb.to_string(allocator = allocator)
 }
 
 @format :: (this: &Builder, w: io.Writer, nested := false) -> s64, error {
     return w.write(this[..])
 }
 
-io :: #import "io"
+C   :: #import "C"
+io  :: #import "io"
+fmt :: #import "fmt"

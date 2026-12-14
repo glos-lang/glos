@@ -181,7 +181,7 @@ spawn :: (args: ...string, capture_stdin := Cmd_Capture.NOP, capture_stdout := C
 
             c_args := mem.new_array(&C.char, args.count + 1, zeroed = false)!
             for i, it := range args {
-                c_args[i] = strings.to_cstring(it)!
+                c_args[i] = it.to_cstring()!
             }
             c_args[args.count] = null
 

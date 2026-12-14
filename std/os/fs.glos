@@ -37,7 +37,7 @@ type :: (this: &File_Info) -> File_Type {
 stat :: (path: string) -> File_Info, error {
     #if PLATFORM == {
     case .LINUX
-        path := strings.to_cstring(path, allocator = temporary_allocator)?
+        path := path.to_temp_cstring()?
         defer temporary_allocator.rewind(rawptr(path))
 
         stat: posix.Statx
@@ -47,7 +47,7 @@ stat :: (path: string) -> File_Info, error {
         return file_info_from_raw(stat)
 
     case .MACOS
-        path := strings.to_cstring(path, allocator = temporary_allocator)?
+        path := path.to_temp_cstring()?
         defer temporary_allocator.rewind(rawptr(path))
 
         stat: posix.Stat
@@ -99,10 +99,10 @@ move :: (old: string, new: string) -> error {
             return win.get_error()
         }
     } else {
-        old := strings.to_cstring(old, allocator = temporary_allocator)?
+        old := old.to_temp_cstring()?
         defer temporary_allocator.rewind(rawptr(old))
 
-        new := strings.to_cstring(new, allocator = temporary_allocator)?
+        new := new.to_temp_cstring()?
         if C.rename(old, new) != 0 {
             return C.get_errno()
         }
@@ -120,7 +120,7 @@ remove :: (path: string) -> error {
 
     stat := stat(path)?
     if stat.type() != .DIRECTORY {
-        path := strings.to_cstring(path, allocator = temporary_allocator)?
+        path := path.to_temp_cstring()?
         if C.remove(path) != 0 {
             return C.get_errno()
         }
@@ -136,10 +136,10 @@ remove :: (path: string) -> error {
     for it, err := range &di {
         err?
         if it.isdir {
-            dirs.push(strings.clone(it.path, allocator = temporary_allocator)?)
+            dirs.push(it.path.clone(allocator = temporary_allocator)?)
         } else {
             // Better to cleanup as soon as possible inside a loop
-            path := strings.to_cstring(it.path, allocator = temporary_allocator)?
+            path := it.path.to_temp_cstring()?
             defer temporary_allocator.rewind(rawptr(path))
 
             if C.remove(path) != 0 {
@@ -163,7 +163,7 @@ remove :: (path: string) -> error {
                 return C.get_errno()
             }
         } else {
-            path := strings.to_cstring(path, allocator = temporary_allocator)?
+            path := path.to_temp_cstring()?
             defer temporary_allocator.rewind(rawptr(path))
 
             if posix.rmdir(path) != 0 {

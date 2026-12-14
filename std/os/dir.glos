@@ -19,8 +19,8 @@ create_dir :: (path: string) -> error {
             }
 
             pred := []rune{'/', '\\'}
-            i, _ := strings.find(p, pred, reverse = true)
-            np   := strings.trim_right(p[..i], pred)
+            i, _ := p.find(pred, reverse = true)
+            np   := p[..i].trim_right(pred)
             assert(np != "")
 
             cp := mem.offset(wstr, np.count)
@@ -47,7 +47,7 @@ create_dir :: (path: string) -> error {
             ERROR_ALREADY_EXISTS :: 183
         }
     } else {
-        cstr := strings.to_cstring(path, temporary_allocator)?
+        cstr := path.to_temp_cstring()?
         defer temporary_allocator.rewind(rawptr(cstr))
         return mkdir(path, cstr)
 
@@ -65,8 +65,8 @@ create_dir :: (path: string) -> error {
                 return err
             }
 
-            i, _ := strings.find(p, '/', reverse = true)
-            np   := strings.trim_right(p[..i], '/')
+            i, _ := p.find('/', reverse = true)
+            np   := p[..i].trim_right('/')
             assert(np != "")
 
             cp := mem.offset(cstr, np.count)
@@ -244,7 +244,7 @@ range :: (this: &Dir_Iter, state: &struct {}) -> &Dir_Entry, error, bool {
             }
 
             mem.zero(&this.entry)
-            this.entry.path = strings.trim_left(string(this.sb[..]), "./")
+            this.entry.path = string(this.sb[..]).trim_left("./")
             this.entry.name = name
             this.entry.isdir = (it.ent.dwFileAttributes & win.FILE_ATTRIBUTE_DIRECTORY) != 0
             return &this.entry, null, true
@@ -295,7 +295,7 @@ range :: (this: &Dir_Iter, state: &struct {}) -> &Dir_Entry, error, bool {
             this.path.push('\0')
 
             mem.zero(&this.entry)
-            this.entry.path = strings.trim_left(string(this.path[..this.path.count - 1]), "./")
+            this.entry.path = string(this.path[..this.path.count - 1]).trim_left("./")
             this.entry.name = name
             this.entry.isdir = (it.ent.type == posix.DT_DIR)
             return &this.entry, null, true

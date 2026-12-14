@@ -1,3 +1,4 @@
+// Basic support
 operator <=> :: (this: string, that: string) -> Ordering {
     n := this.count
     if n > that.count {
@@ -34,6 +35,291 @@ range :: (this: string, state: &s64) -> s64, rune, bool {
     if !ok then n = 1
     *state += n
     return index, r, true
+}
+
+// Conversions
+to_cstring :: (this: string, allocator := default_allocator) -> &C.char, error {
+    p := &C.char(allocator.alloc(this.count + 1, zeroed = false)?)
+    if this.count != 0 {
+        mem.copy(p, &C.char(this.data), this.count, overlaps = false)
+    }
+
+    *(p + &C.char(this.count)) = 0
+    return p, null
+}
+
+to_temp_cstring :: inline (this: string) -> &C.char, error {
+    return this.to_cstring(allocator = temporary_allocator)
+}
+
+to_s64 :: (this: string, base := 10) -> s64, error {
+    cstr := this.to_temp_cstring()?
+    defer temporary_allocator.rewind(rawptr(cstr))
+
+    C.set_errno(null)
+    end: &C.char
+    result := C.strtoll(cstr, &end, s32(base))
+
+    if end == &C.char(this.data) || *end != '\0' {
+        C.Errno.EINVAL?
+    }
+    C.get_errno()?
+    return result, null
+}
+
+to_u64 :: (this: string, base := 10) -> u64, error {
+    cstr := this.to_temp_cstring()?
+    defer temporary_allocator.rewind(rawptr(cstr))
+
+    C.set_errno(null)
+    end: &C.char
+    result := C.strtoull(cstr, &end, s32(base))
+
+    if end == &C.char(this.data) || *end != '\0' {
+        C.Errno.EINVAL?
+    }
+    C.get_errno()?
+    return result, null
+}
+
+to_f64 :: (this: string) -> f64, error {
+    cstr := this.to_temp_cstring()?
+    defer temporary_allocator.rewind(rawptr(cstr))
+
+    C.set_errno(null)
+    end: &C.char
+    result := C.strtod(cstr, &end)
+
+    if end == &C.char(this.data) || *end != '\0' {
+        C.Errno.EINVAL?
+    }
+
+    err := C.get_errno()
+    if err == .ERANGE {
+        return result, err
+    }
+    err?
+    return result, null
+}
+
+// Operations
+find :: (this: string, p: strings.Predicate, reverse := false) -> s64, bool {
+    if p == {
+    case rune
+        if reverse {
+            for i, c := range strings.Reverse(this) {
+                if c == p {
+                    return i, true
+                }
+            }
+        } else {
+            for i, c := range this {
+                if c == p {
+                    return i, true
+                }
+            }
+        }
+
+    case []rune
+        if reverse {
+            for i, c := range strings.Reverse(this) {
+                for _, p := range p {
+                    if c == p {
+                        return i, true
+                    }
+                }
+            }
+        } else {
+            for i, c := range this {
+                for _, p := range p {
+                    if c == p {
+                        return i, true
+                    }
+                }
+            }
+        }
+
+    case string
+        if p == "" {
+            return 0, true
+        }
+
+        if p.count > this.count {
+            return 0, false
+        }
+
+        if reverse {
+            for i := range this.count..>=p.count {
+                if this[i..].begins_with(p) {
+                    return i, true
+                }
+            }
+        } else {
+            for i := range this.count - p.count + 1 {
+                if this[i..].begins_with(p) {
+                    return i, true
+                }
+            }
+        }
+
+    case (c: rune) -> bool
+        if p == null {
+            return 0, false
+        }
+
+        if reverse {
+            for i, c := range strings.Reverse(this) {
+                if p(c) {
+                    return i, true
+                }
+            }
+        } else {
+            for i, c := range this {
+                if p(c) {
+                    return i, true
+                }
+            }
+        }
+
+    case null; unreachable()
+    }
+
+    return 0, false
+}
+
+contains :: inline (this: string, p: strings.Predicate, reverse := false) -> bool {
+    _, found := this.find(p, reverse)
+    return found
+}
+
+split :: (this: string, p: strings.Predicate = unicode.is_space, reverse := false) -> string, string, bool {
+    n, found := this.find(p, reverse)
+    if !found {
+        return this, "", false
+    }
+
+    lhs := this[..n]
+    if p == string {
+        return lhs, this[n + p.count..], true
+    } else {
+        return lhs, this[n + 1..], true
+    }
+}
+
+trim :: inline (this: string, p: strings.Predicate = unicode.is_space) -> string {
+    return this.trim_left(p).trim_right(p)
+}
+
+trim_left :: (this: string, p: strings.Predicate = unicode.is_space) -> string {
+    if p == {
+    case rune
+        for i, c := range this {
+            if c != p {
+                return this[i..]
+            }
+        }
+
+    case []rune
+        for i, c := range this {
+            for _, p := range p {
+                if c != p {
+                    return this[i..]
+                }
+            }
+        }
+
+    case string
+        if p == "" {
+            return this
+        }
+
+        for i := 0; i < this.count; i += p.count {
+            s := this[i..]
+            if !s.begins_with(p) {
+                return s
+            }
+        }
+
+    case (c: rune) -> bool
+        if p == null {
+            return this
+        }
+
+        for i, c := range this {
+            if !p(c) {
+                return this[i..]
+            }
+        }
+
+    case null; unreachable()
+    }
+
+    return ""
+}
+
+trim_right :: (this: string, p: strings.Predicate = unicode.is_space) -> string {
+    li := this.count
+    if p == {
+    case rune
+        for i, c := range strings.Reverse(this) {
+            if c != p {
+                return this[..li]
+            }
+            li = i
+        }
+
+    case []rune
+        for i, c := range strings.Reverse(this) {
+            for _, p := range p {
+                if c != p {
+                    return this[..li]
+                }
+            }
+            li = i
+        }
+
+    case string
+        if p != "" {
+            for this.ends_with(p) {
+                this.count -= p.count
+            }
+        }
+        return this
+
+    case (c: rune) -> bool
+        if p == null {
+            return this
+        }
+
+        for i, c := range strings.Reverse(this) {
+            if !p(c) {
+                return this[..li]
+            }
+            li = i
+        }
+
+    case null; unreachable()
+    }
+
+    return ""
+}
+
+begins_with :: (this: string, p: string) -> bool {
+    if p == "" {
+        return true
+    }
+    return this.count >= p.count && C.memcmp(rawptr(this.data), rawptr(p.data), u64(p.count)) == 0
+}
+
+ends_with :: (this: string, p: string) -> bool {
+    if p == "" {
+        return true
+    }
+    return this.count >= p.count && C.memcmp(rawptr(&this[this.count - p.count]), rawptr(p.data), u64(p.count)) == 0
+}
+
+clone :: inline (this: string, allocator := default_allocator) -> string, error {
+    return string(mem.clone_array([]u8(this), allocator = allocator)?), null
 }
 
 unicode :: #import "unicode"

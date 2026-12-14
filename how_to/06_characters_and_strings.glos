@@ -124,13 +124,10 @@ main :: () {
     // You can try to access the 'data' field, but it will not behave correctly due to lacking a NULL terminator.
     uputs(s.data) // This prints "Hello, world!", and not "Hello"
 
-    // For runtime 'string' values, a helper function from the standard library can be used
-    strings :: #import "strings" // Modules and imports will be covered later
-
-    // The function 'to_cstring' allocates dynamic memory at runtime using the default allocator.
+    // The method 'to_cstring' allocates dynamic memory at runtime using the default allocator.
     //
     // Memory allocation can fail, so use the '!' operator to panic. Errors values will be described in a later document.
-    cstr := strings.to_cstring(s)!
+    cstr := s.to_cstring(s)!
     puts(cstr)
 
     // You can convert a C-string to a sized Glos string using a simple cast.

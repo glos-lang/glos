@@ -3,7 +3,7 @@ main :: () {
 
     dir := os.iter_dir("tests/stdlib_directory_iteration_api", recursive = true)!
     for it, err := range &dir {
-        items.push(strings.clone(it.path)!)
+        items.push(it.path.clone()!)
         if it.name == "bar" {
             it.skip = true
         }
@@ -15,6 +15,5 @@ main :: () {
     }
 }
 
-os      :: #import "os"
-slices  :: #import "slices"
-strings :: #import "strings"
+os     :: #import "os"
+slices :: #import "slices"
