@@ -60,9 +60,6 @@ end :: (location := #caller_location) {
     gl.DrawArrays(gl.TRIANGLES, 0, s32(r.vertices.count))
 
     r.vertices.count = 0
-    r.shader         = 0
-    r.texture        = 0
-    r.projection     = 0
 }
 
 use_color_shader :: inline () {
