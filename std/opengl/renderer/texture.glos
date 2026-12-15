@@ -5,7 +5,9 @@ Texture :: struct {
 }
 
 free :: inline (this: &Texture) {
-    gl.DeleteTextures(1, &u32(this))
+    if this.id != 0 {
+        gl.DeleteTextures(1, &u32(&this.id))
+    }
     mem.zero(this)
 }
 

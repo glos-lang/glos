@@ -1,0 +1,329 @@
+Short  :: short
+UShort :: ushort
+Int    :: int
+UInt   :: uint
+Long   :: long
+ULong  :: ulong
+Int32  :: int32_t
+
+Pos    :: long
+Error  :: int
+Fixed  :: long
+String :: char
+
+Face      :: &FaceRec
+GlyphSlot :: &GlyphSlotRec
+Size      :: &SizeRec
+
+Library       :: distinct rawptr
+CharMap       :: distinct rawptr
+Driver        :: distinct rawptr
+Memory        :: distinct rawptr
+Stream        :: distinct rawptr
+ListNode      :: distinct rawptr
+SubGlyph      :: distinct rawptr
+Face_Internal :: distinct rawptr
+Size_Internal :: distinct rawptr
+Slot_Internal :: distinct rawptr
+
+extern {
+    #link "FT_Init_FreeType"
+    Init_FreeType :: (alibrary: &Library) -> Error
+
+    #link "FT_Done_FreeType"
+    Done_FreeType :: (library: Library) -> Error
+}
+
+Bitmap_Size :: struct {
+    height: Short
+    width: Short
+    size: Pos
+    x_ppem: Pos
+    y_ppem: Pos
+}
+
+Generic_Finalizer :: (object: rawptr)
+
+Generic :: struct {
+    data: rawptr
+    finalizer: Generic_Finalizer
+}
+
+BBox :: struct {
+    xMin: Pos
+    yMin: Pos
+    xMax: Pos
+    yMax: Pos
+}
+
+Size_Metrics :: struct {
+    /* horizontal pixels per EM               */
+    x_ppem: UShort
+
+    /* vertical pixels per EM                 */
+    y_ppem: UShort
+
+    /* scaling values used to convert font    */
+    x_scale: Fixed
+
+    /* units to 26.6 fractional pixels        */
+    y_scale: Fixed
+
+    /* ascender in 26.6 frac. pixels          */
+    ascender: Pos
+
+    /* descender in 26.6 frac. pixels         */
+    descender: Pos
+
+    /* text height in 26.6 frac. pixels       */
+    height: Pos
+
+    /* max horizontal advance, in 26.6 pixels */
+    max_advance: Pos
+}
+
+SizeRec :: struct {
+    /* parent face object              */
+    face: Face
+
+    /* generic pointer for client uses */
+    generic: Generic
+
+    /* size metrics                    */
+    metrics: Size_Metrics
+    internal: Size_Internal
+}
+
+ListRec :: struct {
+    head: ListNode
+    tail: ListNode
+}
+
+Glyph_Metrics :: struct {
+    width: Pos
+    height: Pos
+    horiBearingX: Pos
+    horiBearingY: Pos
+    horiAdvance: Pos
+    vertBearingX: Pos
+    vertBearingY: Pos
+    vertAdvance: Pos
+}
+
+Vector :: struct {
+    x: Pos
+    y: Pos
+}
+
+Glyph_Format :: enum uint {
+    NONE = 0
+    COMPOSITE = 1668246896
+    BITMAP = 1651078259
+    OUTLINE = 1869968492
+    PLOTTER = 1886154612
+    SVG = 1398163232
+}
+
+Pixel_Mode :: enum uchar {
+    NONE = 0
+    MONO = 1
+    GRAY = 2
+    GRAY2 = 3
+    GRAY4 = 4
+    LCD = 5
+    LCD_V = 6
+    BGRA = 7
+
+    /* do not remove */
+    MAX = 8
+}
+
+Bitmap :: struct {
+    rows: uint
+    width: uint
+    pitch: int
+    buffer: &uchar
+    num_grays: ushort
+    pixel_mode: Pixel_Mode
+    palette_mode: uchar
+    palette: rawptr
+}
+
+Outline :: struct {
+    /* number of contours in glyph        */
+    n_contours: ushort
+
+    /* number of points in the glyph      */
+    n_points: ushort
+
+    /* the outline's points               */
+    points: &Vector
+
+    /* the points flags                   */
+    tags: &uchar
+
+    /* the contour end points             */
+    contours: &ushort
+
+    /* outline masks                      */
+    flags: int
+}
+
+GlyphSlotRec :: struct {
+    library: Library
+    face: Face
+    next: GlyphSlot
+
+    /* new in 2.10; was reserved previously */
+    glyph_index: UInt
+    generic: Generic
+    metrics: Glyph_Metrics
+    linearHoriAdvance: Fixed
+    linearVertAdvance: Fixed
+    advance: Vector
+    format: Glyph_Format
+    bitmap: Bitmap
+    bitmap_left: Int
+    bitmap_top: Int
+    outline: Outline
+    num_subglyphs: UInt
+    subglyphs: SubGlyph
+    control_data: rawptr
+    control_len: long
+    lsb_delta: Pos
+    rsb_delta: Pos
+    other: rawptr
+    internal: Slot_Internal
+}
+
+Face_Flags :: enum Long {
+    SCALABLE         = 1 << 0
+    FIXED_SIZES      = 1 << 1
+    FIXED_WIDTH      = 1 << 2
+    SFNT             = 1 << 3
+    HORIZONTAL       = 1 << 4
+    VERTICAL         = 1 << 5
+    KERNING          = 1 << 6
+    FAST_GLYPHS      = 1 << 7
+    MULTIPLE_MASTERS = 1 << 8
+    GLYPH_NAMES      = 1 << 9
+    EXTERNAL_STREAM  = 1 << 10
+    HINTER           = 1 << 11
+    CID_KEYED        = 1 << 12
+    TRICKY           = 1 << 13
+    COLOR            = 1 << 14
+    VARIATION        = 1 << 15
+    SVG              = 1 << 16
+    SBIX             = 1 << 17
+    SBIX_OVERLAY     = 1 << 18
+}
+
+FaceRec :: struct {
+    num_faces: Long
+    face_index: Long
+    face_flags: Face_Flags
+    style_flags: Long
+    num_glyphs: Long
+    family_name: &String
+    style_name: &String
+    num_fixed_sizes: Int
+    available_sizes: &Bitmap_Size
+    num_charmaps: Int
+    charmaps: &CharMap
+    generic: Generic
+
+    /* The following member variables (down to `underline_thickness`) */
+        /* are only relevant to scalable outlines; cf. @Bitmap_Size    */
+        /* for bitmap fonts.                                              */
+    bbox: BBox
+    units_per_EM: UShort
+    ascender: Short
+    descender: Short
+    height: Short
+    max_advance_width: Short
+    max_advance_height: Short
+    underline_position: Short
+    underline_thickness: Short
+    glyph: GlyphSlot
+    size: Size
+    charmap: CharMap
+
+    /* private fields, internal to FreeType */
+    driver: Driver
+    memory: Memory
+    stream: Stream
+    sizes_list: ListRec
+
+    /* face-specific auto-hinter data */
+    autohint: Generic
+
+    /* unused                         */
+    extensions: rawptr
+    internal: Face_Internal
+}
+
+extern {
+    #link "FT_New_Face"
+    New_Face :: (library: Library, filepathname: &char, face_index: Long, aface: &Face) -> Error
+
+    #link "FT_Done_Face"
+    Done_Face :: (face: Face) -> Error
+
+    #link "FT_Set_Pixel_Sizes"
+    Set_Pixel_Sizes :: (face: Face, pixel_width: UInt, pixel_height: UInt) -> Error
+
+    #link "FT_Select_Size"
+    Select_Size :: (face: Face, strike_index: Int) -> Error
+
+    #link "FT_Load_Char"
+    Load_Char :: (face: Face, char_code: ULong, load_flags: Load_Flags) -> Error
+}
+
+Load_Flags :: enum Int32 {
+    DEFAULT = 0
+    NO_SCALE = 1
+    NO_HINTING = 2
+    RENDER = 4
+    NO_BITMAP = 8
+    VERTICAL_LAYOUT = 16
+    FORCE_AUTOHINT = 32
+    CROP_BITMAP = 64
+    PEDANTIC = 128
+    IGNORE_GLOBAL_ADVANCE_WIDTH = 512
+    NO_RECURSE = 1024
+    IGNORE_TRANSFORM = 2048
+    MONOCHROME = 4096
+    LINEAR_DESIGN = 8192
+    SBITS_ONLY = 16384
+    NO_AUTOHINT = 32768
+    COLOR = 1048576
+    COMPUTE_METRICS = 2097152
+    BITMAP_METRICS_ONLY = 4194304
+    NO_SVG = 16777216
+    ADVANCE_ONLY = 256
+    SVG_ONLY = 8388608
+}
+
+Render_Mode :: enum uint {
+    NORMAL = 0
+    LIGHT = 1
+    MONO = 2
+    LCD = 3
+    LCD_V = 4
+    SDF = 5
+    MAX = 6
+}
+
+extern {
+    #link "FT_Load_Glyph"
+    Load_Glyph :: (face: Face, glyph_index: UInt, load_flags: Load_Flags) -> Error
+
+    #link "FT_Render_Glyph"
+    Render_Glyph :: (slot: GlyphSlot, render_mode: Render_Mode) -> Error
+
+    #link "FT_Get_Char_Index"
+    Get_Char_Index :: (face: Face, charcode: ULong) -> UInt
+}
+
+#import  "C"
+#library "freetype"

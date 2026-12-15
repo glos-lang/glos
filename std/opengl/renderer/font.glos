@@ -1,0 +1,236 @@
+Font :: struct {
+    face: ft.Face
+}
+
+free :: inline (this: &Font) {
+    if this.face != null {
+        ft.Done_Face(this.face)
+    }
+    mem.zero(this)
+}
+
+load_font_from_file :: (path: string) -> Font, error {
+    path := path.to_temp_cstring()?
+    defer temporary_allocator.rewind(rawptr(path))
+
+    if r.font_state == null {
+        ft.to_error(ft.Init_FreeType(&r.font_state))?
+        r.font_atlas.pixels = fa
+        r.font_atlas.x      = FONT_ATLAS_PADDING
+        r.font_atlas.y      = FONT_ATLAS_PADDING
+        r.font_texture      = load_texture_from_memory(rawptr(r.font_atlas.pixels.data), FONT_ATLAS_SIZE, FONT_ATLAS_SIZE, sizeof(Pixel))
+
+        gl.BindTexture(gl.TEXTURE_2D, r.font_texture.id)
+        gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+        gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+        gl.BindTexture(gl.TEXTURE_2D, 0)
+
+        C.atexit(() {
+            ft.Done_FreeType(r.font_state)
+            r.font_glyphs_cache.free()
+            r.font_glyphs_prepared.free()
+        })
+    }
+
+    font: Font
+    ft.to_error(ft.New_Face(r.font_state, path, 0, &font.face))?
+    return font, null
+}
+
+prepare_text :: (font: Font, text: string, size: f32, reentrant := false) -> Vector2 {
+    r.font_glyphs_prepared.count = 0
+    r.font_bearing_prepared = 0
+    if text == "" {
+        return {}
+    }
+
+    for _, cp := range text {
+        g := r.font_glyphs_cache.get({cp, font, size})
+        if g == null {
+            g = r.font_glyphs_cache.put({cp, font, size})
+
+            if bool(font.face.face_flags & .SCALABLE) {
+                ft.Set_Pixel_Sizes(font.face, 0, u32(size))
+            } else {
+                best_idx:  s32
+                best_diff: f32 = math.INFINITY
+                for i := range font.face.num_fixed_sizes {
+                    strike_px := f32(mem.offset(font.face.available_sizes, s64(i)).y_ppem) / 64.0
+                    if strike_px <= 0 {
+                        strike_px = f32(mem.offset(font.face.available_sizes, s64(i)).height)
+                    }
+
+                    diff := (strike_px - size).abs()
+                    if diff < best_diff {
+                        best_diff = diff
+                        best_idx = i
+                    }
+                }
+                ft.Select_Size(font.face, best_idx)
+            }
+
+            flags := ft.Load_Flags.RENDER
+            if bool(font.face.face_flags & .COLOR) {
+                flags |= .COLOR
+            }
+
+            if ft.Load_Char(font.face, u64(cp), flags) == 0 {
+                slot   := font.face.glyph
+                bitmap := &slot.bitmap
+
+                src_w := s64(bitmap.width)
+                src_h := s64(bitmap.rows)
+                scale := f32(1.0)
+                if !bool(font.face.face_flags & .SCALABLE) && src_h > 0 {
+                    scale = size / f32(src_h)
+                }
+
+                g.w       = s64(f32(src_w) * scale)
+                g.h       = s64(f32(src_h) * scale)
+                g.advance = (f32(slot.advance.x) / 64.0) * scale
+                g.bearing = {f32(slot.bitmap_left) * scale, f32(slot.bitmap_top) * scale}
+
+                if r.font_atlas.x + src_w + FONT_ATLAS_PADDING > FONT_ATLAS_SIZE {
+                    r.font_atlas.x  = FONT_ATLAS_PADDING
+                    r.font_atlas.y += r.font_atlas.h + FONT_ATLAS_PADDING
+                    r.font_atlas.h  = 0
+                }
+
+                if r.font_atlas.y + src_h + FONT_ATLAS_PADDING > FONT_ATLAS_SIZE {
+                    r.font_glyphs_cache.clear()
+                    r.font_glyphs_prepared.count = 0
+                    r.font_bearing_prepared = 0
+                    r.font_atlas.x = FONT_ATLAS_PADDING
+                    r.font_atlas.y = FONT_ATLAS_PADDING
+
+                    // Try again after clearing the cache.
+                    return if reentrant then {} else prepare_text(font, text, size, reentrant = true)
+                }
+
+                atlas_size := Vector2 {FONT_ATLAS_SIZE, FONT_ATLAS_SIZE}
+                g.uv0 = {f32(r.font_atlas.x),         f32(r.font_atlas.y)}         / atlas_size
+                g.uv1 = {f32(r.font_atlas.x + src_w), f32(r.font_atlas.y)}         / atlas_size
+                g.uv2 = {f32(r.font_atlas.x + src_w), f32(r.font_atlas.y + src_h)} / atlas_size
+                g.uv3 = {f32(r.font_atlas.x),         f32(r.font_atlas.y + src_h)} / atlas_size
+
+                if bitmap.pixel_mode == {
+                case .GRAY
+                    for y := range src_h {
+                        begin := (r.font_atlas.y + y) * FONT_ATLAS_SIZE + r.font_atlas.x
+                        for i, x := range []u8(mem.offset(bitmap.buffer, y * s64(bitmap.pitch)), src_w) {
+                            r.font_atlas.pixels[begin + i] = x
+                        }
+                    }
+
+                case .BGRA
+                    g.colored = true
+                    for y := range s64(src_h) {
+                        begin := (r.font_atlas.y + y) * FONT_ATLAS_SIZE + r.font_atlas.x
+                        for i, x := range []Pixel(&Pixel(mem.offset(bitmap.buffer, y * s64(bitmap.pitch))), src_w) {
+                            r.font_atlas.pixels[begin + i] = x.bgra
+                        }
+                    }
+
+                case
+                    unreachable()
+                }
+
+                gl.ActiveTexture(gl.TEXTURE0)
+                gl.BindTexture(gl.TEXTURE_2D, u32(r.font_texture.id))
+                gl.PixelStorei(gl.UNPACK_ROW_LENGTH, s32(FONT_ATLAS_SIZE))
+                gl.TexSubImage2D(
+                    gl.TEXTURE_2D, 0,
+                    s32(r.font_atlas.x), s32(r.font_atlas.y),
+                    s32(src_w), s32(src_h),
+                    gl.RGBA, gl.UNSIGNED_BYTE,
+                    rawptr(&r.font_atlas.pixels[r.font_atlas.y * FONT_ATLAS_SIZE + r.font_atlas.x])
+                )
+                gl.PixelStorei(gl.UNPACK_ROW_LENGTH, 0)
+                gl.GenerateMipmap(gl.TEXTURE_2D)
+                gl.BindTexture(gl.TEXTURE_2D, 0)
+
+                r.font_atlas.x += src_w + FONT_ATLAS_PADDING
+                if r.font_atlas.h < src_h {
+                    r.font_atlas.h = src_h
+                }
+            }
+        }
+
+        r.font_glyphs_prepared.push(*g)
+    }
+
+    for _, pg := range r.font_glyphs_prepared {
+        r.font_bearing_prepared = max(r.font_bearing_prepared, pg.bearing.y)
+    }
+
+    pen_x: f32
+    max_x: f32
+    min_y: f32
+    max_y: f32
+    for _, pg := range r.font_glyphs_prepared {
+        gw := f32(pg.w)
+        gh := f32(pg.h)
+        gx := pen_x + pg.bearing.x
+        gy := r.font_bearing_prepared - pg.bearing.y
+        pen_x += pg.advance
+        max_x = max(max_x, max(gx + gw, pen_x))
+        min_y = min(min_y, gy)
+        max_y = max(max_y, gy + gh)
+    }
+
+    return {max_x, max_y - min_y}
+}
+
+draw_prepared_text :: (p: Vector3, color: Vector4) {
+    if r.font_glyphs_prepared.count == 0 {
+        return
+    }
+
+    use_texture_shader(r.font_texture)
+    for _, pg := range r.font_glyphs_prepared {
+        g := p + {pg.bearing.x, r.font_bearing_prepared - pg.bearing.y}
+        draw_quad(
+            g,
+            g + {f32(pg.w), 0, 0},
+            g + {f32(pg.w), f32(pg.h), 0},
+            g + {0, f32(pg.h), 0},
+            if pg.colored then 1 else color,
+            uv0 = pg.uv0,
+            uv1 = pg.uv1,
+            uv2 = pg.uv2,
+            uv3 = pg.uv3,
+        )
+        p.x += pg.advance
+    }
+}
+
+draw_text :: inline (font: Font, text: string, p: Vector3, size: f32, color: Vector4) -> Vector2 {
+    size := prepare_text(font, text, size)
+    draw_prepared_text(p, color)
+    return size
+}
+
+#private...
+
+FONT_ATLAS_SIZE    :: 4096
+FONT_ATLAS_PADDING :: 1
+
+Font_Glyph :: struct {
+    w, h:    s64
+    colored: bool
+    advance: f32
+    bearing: Vector2
+    uv0:     Vector2
+    uv1:     Vector2
+    uv2:     Vector2
+    uv3:     Vector2
+}
+
+Font_Atlas :: struct {
+    pixels:  []Pixel
+    x, y, h: s64
+}
+
+fa: [FONT_ATLAS_SIZE * FONT_ATLAS_SIZE]Pixel
+
+math :: #import "math"

@@ -45,3 +45,17 @@ todo :: inline (message: ...fmt.Format, location := #caller_location) -> ! {
 unreachable :: inline (message: ...fmt.Format, location := #caller_location) -> ! {
     panic(message = message, location = location, label = "Unreachable")
 }
+
+max :: inline (a: $T, bs: ...T) -> T {
+    for _, b := range bs {
+        if a < b then a = b
+    }
+    return a
+}
+
+min :: inline (a: $T, bs: ...T) -> T {
+    for _, b := range bs {
+        if a > b then a = b
+    }
+    return a
+}

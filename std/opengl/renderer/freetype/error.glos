@@ -1,0 +1,113 @@
+Err :: enum error {
+    Cannot_Open_Resource "Cannot open resource" = 0x01
+    Unknown_File_Format "Unknown file format" = 0x02
+    Invalid_File_Format "Broken file" = 0x03
+    Invalid_Version "Invalid FreeType version" = 0x04
+    Lower_Module_Version "Module version is too low" = 0x05
+    Invalid_Argument "Invalid argument" = 0x06
+    Unimplemented_Feature "Unimplemented feature" = 0x07
+    Invalid_Table "Broken table" = 0x08
+    Invalid_Offset "Broken offset within table" = 0x09
+    Array_Too_Large "Array allocation size too large" = 0x0A
+    Missing_Module "Missing module" = 0x0B
+    Missing_Property "Missing property" = 0x0C
+
+    Invalid_Glyph_Index "Invalid glyph index" = 0x10
+    Invalid_Character_Code "Invalid character code" = 0x11
+    Invalid_Glyph_Format "Unsupported glyph image format" = 0x12
+    Cannot_Render_Glyph "Cannot render this glyph format" = 0x13
+    Invalid_Outline "Invalid outline" = 0x14
+    Invalid_Composite "Invalid composite glyph" = 0x15
+    Too_Many_Hints "Too many hints" = 0x16
+    Invalid_Pixel_Size "Invalid pixel size" = 0x17
+    Invalid_SVG_Document "Invalid SVG document" = 0x18
+
+    Invalid_Handle "Invalid object handle" = 0x20
+    Invalid_Library_Handle "Invalid library handle" = 0x21
+    Invalid_Driver_Handle "Invalid module handle" = 0x22
+    Invalid_Face_Handle "Invalid face handle" = 0x23
+    Invalid_Size_Handle "Invalid size handle" = 0x24
+    Invalid_Slot_Handle "Invalid glyph slot handle" = 0x25
+    Invalid_CharMap_Handle "Invalid charmap handle" = 0x26
+    Invalid_Cache_Handle "Invalid cache manager handle" = 0x27
+    Invalid_Stream_Handle "Invalid stream handle" = 0x28
+
+    Too_Many_Drivers "Too many modules" = 0x30
+    Too_Many_Extensions "Too many extensions" = 0x31
+
+    Out_Of_Memory "Out of memory" = 0x40
+    Unlisted_Object "Unlisted object" = 0x41
+
+    Cannot_Open_Stream "Cannot open stream" = 0x51
+    Invalid_Stream_Seek "Invalid stream seek" = 0x52
+    Invalid_Stream_Skip "Invalid stream skip" = 0x53
+    Invalid_Stream_Read "Invalid stream read" = 0x54
+    Invalid_Stream_Operation "Invalid stream operation" = 0x55
+    Invalid_Frame_Operation "Invalid frame operation" = 0x56
+    Nested_Frame_Access "Nested frame access" = 0x57
+    Invalid_Frame_Read "Invalid frame read" = 0x58
+
+    Raster_Uninitialized "Raster uninitialized" = 0x60
+    Raster_Corrupted "Raster corrupted" = 0x61
+    Raster_Overflow "Raster overflow" = 0x62
+    Raster_Negative_Height "Negative height while rastering" = 0x63
+
+    Too_Many_Caches "Too many registered caches" = 0x70
+
+    Invalid_Opcode "Invalid opcode" = 0x80
+    Too_Few_Arguments "Too few arguments" = 0x81
+    Stack_Overflow "Stack overflow" = 0x82
+    Code_Overflow "Code overflow" = 0x83
+    Bad_Argument "Bad argument" = 0x84
+    Divide_By_Zero "Division by zero" = 0x85
+    Invalid_Reference "Invalid reference" = 0x86
+    Debug_OpCode "Found debug opcode" = 0x87
+    ENDF_In_Exec_Stream "Found ENDF opcode in execution stream" = 0x88
+    Nested_DEFS "Nested DEFS" = 0x89
+    Invalid_CodeRange "Invalid code range" = 0x8A
+    Execution_Too_Long "Execution context too long" = 0x8B
+    Too_Many_Function_Defs "Too many function definitions" = 0x8C
+    Too_Many_Instruction_Defs "Too many instruction definitions" = 0x8D
+    Table_Missing "SFNT font table missing" = 0x8E
+    Horiz_Header_Missing "Horizontal header (hhea) table missing" = 0x8F
+    Locations_Missing "Locations (loca) table missing" = 0x90
+    Name_Table_Missing "Name table missing" = 0x91
+    CMap_Table_Missing "Character map (cmap) table missing" = 0x92
+    Hmtx_Table_Missing "Horizontal metrics (hmtx) table missing" = 0x93
+    Post_Table_Missing "PostScript (post) table missing" = 0x94
+    Invalid_Horiz_Metrics "Invalid horizontal metrics" = 0x95
+    Invalid_CharMap_Format "Invalid character map (cmap) format" = 0x96
+    Invalid_PPem "Invalid ppem value" = 0x97
+    Invalid_Vert_Metrics "Invalid vertical metrics" = 0x98
+    Could_Not_Find_Context "Could not find context" = 0x99
+    Invalid_Post_Table_Format "Invalid PostScript (post) table format" = 0x9A
+    Invalid_Post_Table "Invalid PostScript (post) table" = 0x9B
+    DEF_In_Glyf_Bytecode "Found FDEF or IDEF opcode in glyf bytecode" = 0x9C
+    Missing_Bitmap "Missing bitmap in strike" = 0x9D
+    Missing_SVG_Hooks "SVG hooks have not been set" = 0x9E
+
+    Syntax_Error "Opcode syntax error" = 0xA0
+    Stack_Underflow "Argument stack underflow" = 0xA1
+    Ignore "Ignore" = 0xA2
+    No_Unicode_Glyph_Name "No Unicode glyph name found" = 0xA3
+    Glyph_Too_Big "Glyph too big for hinting" = 0xA4
+
+    Missing_Startfont_Field "`STARTFONT' field missing" = 0xB0
+    Missing_Font_Field "`FONT' field missing" = 0xB1
+    Missing_Size_Field "`SIZE' field missing" = 0xB2
+    Missing_Fontboundingbox_Field "`FONTBOUNDINGBOX' field missing" = 0xB3
+    Missing_Chars_Field "`CHARS' field missing" = 0xB4
+    Missing_Startchar_Field "`STARTCHAR' field missing" = 0xB5
+    Missing_Encoding_Field "`ENCODING' field missing" = 0xB6
+    Missing_Bbx_Field "`BBX' field missing" = 0xB7
+    Bbx_Too_Big "`BBX' too big" = 0xB8
+    Corrupted_Font_Header "Font header corrupted or missing fields" = 0xB9
+    Corrupted_Font_Glyphs "Font glyphs corrupted or missing fields" = 0xBA
+}
+
+to_error :: (err: Error) -> Err {
+    if err == 0 {
+        return null
+    }
+    return Err.Cannot_Open_Resource + Err(err - 1)
+}

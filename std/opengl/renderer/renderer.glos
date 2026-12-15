@@ -141,10 +141,20 @@ Renderer :: struct {
     texture_shader:     u32
     texture_sampler:    s32
     texture_projection: s32
+
+    font_state:            ft.Library
+    font_atlas:            Font_Atlas
+    font_texture:          Texture
+    font_glyphs_cache:     map[struct { cp: rune; font: Font; size: f32 }]Font_Glyph
+    font_glyphs_prepared:  [..]Font_Glyph
+    font_bearing_prepared: f32
 }
+
+Pixel :: [4]u8
 
 r:  Renderer
 vb: [MAX_VERTICES]Vertex
 
+ft  :: #import "freetype"
 gl  :: #import "opengl"
 mem :: #import "memory"
