@@ -10,34 +10,24 @@ free :: inline (this: &Font) {
 }
 
 load_font_from_file :: (path: string) -> Font, error {
+    init()?
+
     path := path.to_temp_cstring()?
     defer temporary_allocator.rewind(rawptr(path))
-
-    if r.font_state == null {
-        ft.to_error(ft.Init_FreeType(&r.font_state))?
-        r.font_atlas.pixels = fa
-        r.font_atlas.x      = FONT_ATLAS_PADDING
-        r.font_atlas.y      = FONT_ATLAS_PADDING
-        r.font_texture      = load_texture_from_memory(rawptr(r.font_atlas.pixels.data), FONT_ATLAS_SIZE, FONT_ATLAS_SIZE, sizeof(Pixel))
-
-        gl.BindTexture(gl.TEXTURE_2D, r.font_texture.id)
-        gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
-        gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-        gl.BindTexture(gl.TEXTURE_2D, 0)
-
-        C.atexit(() {
-            ft.Done_FreeType(r.font_state)
-            r.font_glyphs_cache.free()
-            r.font_glyphs_prepared.free()
-        })
-    }
 
     font: Font
     ft.to_error(ft.New_Face(r.font_state, path, 0, &font.face))?
     return font, null
 }
 
-prepare_text :: (font: Font, text: string, size: f32, reentrant := false) -> Vector2 {
+load_font_from_memory :: (bytes: []u8) -> Font, error {
+    init()?
+    font: Font
+    ft.to_error(ft.New_Memory_Face(r.font_state, bytes.data, ft.Long(bytes.count), 0, &font.face))?
+    return font, null
+}
+
+prepare_text :: (font: Font, text: string, size: f32, reentrant := false) -> Vector3 {
     r.font_glyphs_prepared.count = 0
     r.font_bearing_prepared = 0
     if text == "" {
@@ -178,7 +168,7 @@ prepare_text :: (font: Font, text: string, size: f32, reentrant := false) -> Vec
         max_y = max(max_y, gy + gh)
     }
 
-    return {max_x, max_y - min_y}
+    return {max_x, max_y - min_y, 0}
 }
 
 draw_prepared_text :: (p: Vector3, color: Vector4) {
@@ -204,13 +194,36 @@ draw_prepared_text :: (p: Vector3, color: Vector4) {
     }
 }
 
-draw_text :: inline (font: Font, text: string, p: Vector3, size: f32, color: Vector4) -> Vector2 {
+draw_text :: inline (font: Font, text: string, p: Vector3, size: f32, color: Vector4) -> Vector3 {
     size := prepare_text(font, text, size)
     draw_prepared_text(p, color)
-    return size
+    return {size.x, size.y, p.z}
 }
 
 #private...
+
+init :: () -> error {
+    if r.font_state == null {
+        ft.to_error(ft.Init_FreeType(&r.font_state))?
+        r.font_atlas.pixels = fa
+        r.font_atlas.x      = FONT_ATLAS_PADDING
+        r.font_atlas.y      = FONT_ATLAS_PADDING
+        r.font_texture      = load_texture_from_memory(rawptr(r.font_atlas.pixels.data), FONT_ATLAS_SIZE, FONT_ATLAS_SIZE, sizeof(Pixel))
+
+        gl.BindTexture(gl.TEXTURE_2D, r.font_texture.id)
+        gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+        gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+        gl.BindTexture(gl.TEXTURE_2D, 0)
+
+        C.atexit(() {
+            ft.Done_FreeType(r.font_state)
+            r.font_glyphs_cache.free()
+            r.font_glyphs_prepared.free()
+        })
+    }
+
+    return null
+}
 
 FONT_ATLAS_SIZE    :: 4096
 FONT_ATLAS_PADDING :: 1

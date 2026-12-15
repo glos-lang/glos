@@ -1,3 +1,4 @@
+Byte   :: uchar
 Short  :: short
 UShort :: ushort
 Int    :: int
@@ -265,6 +266,9 @@ FaceRec :: struct {
 extern {
     #link "FT_New_Face"
     New_Face :: (library: Library, filepathname: &char, face_index: Long, aface: &Face) -> Error
+
+    #link "FT_New_Memory_Face"
+    New_Memory_Face :: (library: Library, file_base: &Byte, file_size: Long, face_index: Long, aface: &Face) -> Error
 
     #link "FT_Done_Face"
     Done_Face :: (face: Face) -> Error

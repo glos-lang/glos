@@ -1,7 +1,7 @@
 Texture :: struct {
-    id:     u32
-    width:  s64
-    height: s64
+    id: u32
+    w:  s64
+    h:  s64
 }
 
 free :: inline (this: &Texture) {

@@ -1,0 +1,173 @@
+// Description:
+//
+//     A simple OpenGL demonstration.
+//
+// Usage:
+//
+//     $ glos -r .
+//
+// Demonstrate:
+//
+//     - GLFW
+//     - OpenGL
+//     - OpenGL Rendering helpers
+//
+// Dependencies:
+//
+//     - GLFW
+//     - OpenGL
+//     - FreeType
+//
+
+main :: () {
+    glfw.SetErrorCallback((code: s32, description: &s8) {
+        eprintln("Error: GLFW: \{string(description)}")
+    })
+
+    glfw.Init()
+    defer glfw.Terminate()
+
+    glfw.WindowHint(glfw.CONTEXT_VERSION_MAJOR, 3)
+    glfw.WindowHint(glfw.CONTEXT_VERSION_MINOR, 3)
+    glfw.WindowHint(glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE)
+
+    window := glfw.CreateWindow(800, 600, "Hello Triangle", null, null)
+    if window == null {
+        os.exit(1)
+    }
+    defer glfw.DestroyWindow(window)
+
+    glfw.MakeContextCurrent(window)
+
+    // Load upto OpenGL 3.3
+    gl.load(3, 3, glfw.GetProcAddress)
+
+    // Blending
+    gl.Enable(gl.BLEND)
+    gl.BlendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+
+    // Load the fonts
+    roboto := glr.load_font_from_file("Roboto-Bold.ttf")!
+    defer roboto.free()
+
+    emoji := glr.load_font_from_file("NotoColorEmoji.ttf")!
+    defer emoji.free()
+
+    // Load the images
+    cat := glr.load_texture_from_file("cat.png")!
+    defer cat.free()
+
+    t3l_av1v_impressed := glr.load_texture_from_file("t3v_av1v_impressed.jpg")!
+    defer t3l_av1v_impressed.free()
+
+    for !bool(glfw.WindowShouldClose(window)) {
+        time := f32((time.get_monotonic()! - time.UNIX_EPOCH).to_f64())
+
+        w, h: s32
+        glfw.GetWindowSize(window, &w, &h)
+
+        glr.begin(w, h)
+        glr.clear_background({0.05, 0.02, 0.0, 1.0})
+
+        w := f32(w)
+        h := f32(h)
+
+        // Rotating square
+        {
+            b  := w / 10
+            p  := math.Vector3 {w, h} / 2
+            th := time % (2 * math.PI)
+            ct := th.cos()
+            st := th.sin()
+            w  := math.Vector3 {b*ct,  b*st}
+            h  := math.Vector3 {b*st, -b*ct}
+
+            // A shader must be set before drawing
+            glr.use_color_shader()
+            glr.draw_quad(p - w - h, p + w - h, p + w + h, p - w + h, {1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1}, {1, 0, 1, 1})
+        }
+
+        // Text
+        {
+            size := glr.prepare_text(roboto, "Hello, world!", 50)
+            glr.draw_prepared_text(({w, h} - size) / 2, {1, 1, 1, 1})
+
+            // There is also a convenience wrapper function...
+            glr.draw_text(emoji, "✊🍆💦🥰", {10, 10}, 50 + (1 + (4 * time).sin()) * 10, {1, 1, 1, 1})
+        }
+
+        // Image
+        {
+            // Cat
+            {
+                BOUNCE_SPEED :: f32(6.0)
+                BOUNCE_AMP   :: f32(8.0)  // Vertical lift in pixels
+                SQUASH_AMP   :: f32(0.12) // Subtle width/height stretch
+
+                WOBBLE_SPEED :: f32(8.0)
+                WOBBLE_AMP   :: f32(6.0)  // Horizontal sway in pixels
+
+                w_img := f32(cat.w)
+                h_img := f32(cat.h)
+
+                x0 := w - w_img - 10
+                cx := x0 + w_img * 0.5
+                base_y := h
+
+                hop := (time * BOUNCE_SPEED).sin().abs()
+                dy  := -hop * BOUNCE_AMP
+
+                stretch := (hop - 0.5) * 2.0 * SQUASH_AMP
+                scale_x := 1.0 - stretch * 0.5
+                scale_y := 1.0 + stretch
+
+                wobble_x := (time * WOBBLE_SPEED).sin() * WOBBLE_AMP * hop
+                top_skew := (time * WOBBLE_SPEED).cos() * (WOBBLE_AMP * 0.5)
+
+                half_w := (w_img * 0.5) * scale_x
+                top_y  := base_y + dy - h_img * scale_y
+                bot_y  := base_y + dy
+
+                glr.use_texture_shader(cat)
+                glr.draw_quad(
+                    {cx - half_w + wobble_x + top_skew, top_y},
+                    {cx + half_w + wobble_x + top_skew, top_y},
+                    {cx + half_w + wobble_x,            bot_y},
+                    {cx - half_w + wobble_x,            bot_y},
+                    {1, 1, 1, 1}
+                )
+            }
+
+            // You can mix textures with colors BTW.
+            {
+                iw := f32(t3l_av1v_impressed.w) * 0.5
+                ih := f32(t3l_av1v_impressed.h) * 0.5
+                glr.use_texture_shader(t3l_av1v_impressed)
+
+                // The RGB coloring was promised 3000 years ago.
+                r := 0.5 + 0.5 * (time).sin()
+                g := 0.5 + 0.5 * (time + 2.094).sin()
+                b := 0.5 + 0.5 * (time + 4.188).sin()
+                glr.draw_quad(
+                    {0,  h - ih},
+                    {iw, h - ih},
+                    {iw, h},
+                    {0,  h},
+                    {r, g, b, 1}
+                )
+            }
+        }
+
+        glr.end()
+
+        glfw.SwapBuffers(window)
+        glfw.PollEvents()
+    }
+}
+
+os   :: #import "os"
+gl   :: #import "opengl"
+glr  :: #import "opengl/renderer"
+glfw :: #import "glfw"
+math :: #import "math"
+time :: #import "time"
