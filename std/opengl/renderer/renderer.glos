@@ -8,8 +8,6 @@ Vertex :: struct {
     uv:    Vector2
 }
 
-Texture :: distinct u32
-
 begin :: (width: s32, height: s32) {
     if r.vertices.data == null {
         r.vertices = vb
@@ -21,10 +19,10 @@ begin :: (width: s32, height: s32) {
         r.vao = gl.create_vertex_array(Vertex)
         gl.BindBuffer(gl.ARRAY_BUFFER, 0)
 
-        r.color_shader, _  = gl.create_shader_program_from_sources(string(#embed "color.vert"), string(#embed "color.frag"))
+        r.color_shader, _  = gl.load_shader_from_sources(string(#embed "color.vert"), string(#embed "color.frag"))
         r.color_projection = gl.GetUniformLocation(r.color_shader, "projection")
 
-        r.texture_shader, _  = gl.create_shader_program_from_sources(string(#embed "texture.vert"), string(#embed "texture.frag"))
+        r.texture_shader, _  = gl.load_shader_from_sources(string(#embed "texture.vert"), string(#embed "texture.frag"))
         r.texture_sampler    = gl.GetUniformLocation(r.texture_shader, "sampler")
         r.texture_projection = gl.GetUniformLocation(r.texture_shader, "projection")
     }
@@ -69,14 +67,14 @@ use_color_shader :: inline () {
 }
 
 use_texture_shader :: inline (texture: Texture) {
-    if r.shader != r.texture_shader || r.texture != texture then end()
+    if r.shader != r.texture_shader || r.texture.id != texture.id then end()
     r.shader     = r.texture_shader
     r.texture    = texture
     r.projection = r.texture_projection
 
     gl.Uniform1i(r.texture_sampler, 0)
     gl.ActiveTexture(gl.TEXTURE0)
-    gl.BindTexture(gl.TEXTURE_2D, u32(texture))
+    gl.BindTexture(gl.TEXTURE_2D, u32(texture.id))
 }
 
 clear_background :: inline (color: Vector4) {

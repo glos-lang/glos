@@ -1,6 +1,12 @@
+Texture :: struct {
+    id:     u32
+    width:  s64
+    height: s64
+}
+
 free :: inline (this: &Texture) {
     gl.DeleteTextures(1, &u32(this))
-    *this = 0
+    mem.zero(this)
 }
 
 load_texture_from_file :: (path: string) -> Texture, error {
@@ -14,6 +20,10 @@ load_texture_from_file :: (path: string) -> Texture, error {
     }
     defer stbi.image_free(data)
 
+    return load_texture_from_memory(data, s64(width), s64(height), s64(channels)), null
+}
+
+load_texture_from_memory :: (data: rawptr, width: s64, height: s64, channels: s64) -> Texture {
     texture: u32
     gl.GenTextures(1, &texture)
     gl.BindTexture(gl.TEXTURE_2D, texture)
@@ -46,12 +56,12 @@ load_texture_from_file :: (path: string) -> Texture, error {
         gl.PixelStorei(gl.UNPACK_ALIGNMENT, 1)
     }
 
-    gl.TexImage2D(gl.TEXTURE_2D, 0, internal_format, width, height, 0, data_format, gl.UNSIGNED_BYTE, data)
+    gl.TexImage2D(gl.TEXTURE_2D, 0, internal_format, s32(width), s32(height), 0, data_format, gl.UNSIGNED_BYTE, data)
     gl.GenerateMipmap(gl.TEXTURE_2D)
 
     gl.BindTexture(gl.TEXTURE_2D, 0)
-    return Texture(texture), null
+    return Texture {texture, width, height}
 }
 
-C       :: #import "C"
-stbi    :: #import "stb_image"
+C    :: #import "C"
+stbi :: #import "stb_image"

@@ -105,7 +105,7 @@ link_shaders :: (shaders: ...u32, location := #caller_location) -> u32, bool {
     return program, true
 }
 
-create_shader_program_from_sources :: (vertex_source: string, fragment_source: string, location := #caller_location) -> u32, bool {
+load_shader_from_sources :: (vertex_source: string, fragment_source: string, location := #caller_location) -> u32, bool {
     vertex_shader, ok := compile_shader(vertex_source, .VERTEX, location = location)
     if !ok {
         return 0, false
@@ -121,7 +121,7 @@ create_shader_program_from_sources :: (vertex_source: string, fragment_source: s
     return link_shaders(vertex_shader, fragment_shader, location = location)
 }
 
-create_shader_program_from_files :: (vertex_path: string, fragment_path: string, location := #caller_location) -> u32, bool {
+load_shader_from_files :: (vertex_path: string, fragment_path: string, location := #caller_location) -> u32, bool {
     vertex_source, err := os.read_file(vertex_path)
     if err != null {
         eprintln(location, "Could not read file '\{vertex_path}': \{err}")
@@ -136,7 +136,7 @@ create_shader_program_from_files :: (vertex_path: string, fragment_path: string,
     }
     defer mem.free(fragment_source.data)
 
-    return create_shader_program_from_sources(string(vertex_source), string(fragment_source), location = location)
+    return load_shader_from_sources(string(vertex_source), string(fragment_source), location = location)
 }
 
 os  :: #import "os"
