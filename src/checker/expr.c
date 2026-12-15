@@ -976,7 +976,7 @@ void check_expr_member(Compiler *c, Node_Member *member, Ref_Kind ref, bool *is_
                         if (n->token.sv.count == 1) {
                             n->type = *member->lhs->type.spec.array.element;
                         } else {
-                            n->type = member->lhs->type;
+                            n->type = type_without_ref(member->lhs->type);
                             n->type.spec.array.count = n->token.sv.count;
                             *is_ref_valid = ref == REF_NONE;
                         }
