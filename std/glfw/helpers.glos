@@ -1,0 +1,326 @@
+// A more immediate style API for GLFW.
+
+open_window :: (
+    width: int, height: int, title: string,
+    monitor: &Monitor = null, share: &Window = null,
+    init_hints := [][2]int {}, window_hints := [][2]int {},
+    opengl_version_major := 3, opengl_version_minor := 3,
+    use_x11_on_linux := true
+) -> &Window {
+    title := title.to_temp_cstring()!
+    defer temporary_allocator.rewind(rawptr(title))
+
+    #static initialized: bool
+    if !initialized {
+        SetErrorCallback((code: int, description: &char) {
+            eprintln("Error: GLFW: \{string(description)}")
+        })
+
+        if #platform == .LINUX && use_x11_on_linux {
+            // libdecor slows down the initialization on wayland too much.
+            InitHint(PLATFORM, PLATFORM_X11)
+        }
+
+        for _, hint := range init_hints {
+            InitHint(hint[0], hint[1])
+        }
+
+        if !bool(Init()) {
+            return null
+        }
+
+        initialized = true
+    }
+
+    WindowHint(CONTEXT_VERSION_MAJOR, int(opengl_version_major))
+    WindowHint(CONTEXT_VERSION_MINOR, int(opengl_version_minor))
+    WindowHint(OPENGL_PROFILE, OPENGL_CORE_PROFILE)
+
+    for _, hint := range window_hints {
+        WindowHint(hint[0], hint[1])
+    }
+
+    window := CreateWindow(int(width), int(height), "Menu", monitor, share)
+    if window == null {
+        return window
+    }
+
+    MakeContextCurrent(window)
+    gl.load(opengl_version_major, opengl_version_minor, GetProcAddress)
+    gl.Enable(gl.BLEND)
+    gl.BlendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+    return window
+}
+
+Event :: union {
+    Event_Window_Pos
+    Event_Window_Size
+    Event_Window_Close
+    Event_Window_Refresh
+    Event_Window_Focus
+    Event_Window_Iconify
+    Event_Window_Maximize
+    Event_Framebuffer_Size
+    Event_Window_Content_Scale
+    Event_Mouse_Button
+    Event_Cursor_Pos
+    Event_Cursor_Enter
+    Event_Scroll
+    Event_Key
+    Event_Char
+    Event_Char_Mods
+    Event_Drop
+    Event_Monitor
+    Event_Joystick
+}
+
+Event_Window_Pos :: struct {
+    window: &Window
+    x, y:   int
+}
+
+Event_Window_Size :: struct {
+    window: &Window
+    width:  int
+    height: int
+}
+
+Event_Window_Close :: struct {
+    window: &Window
+}
+
+Event_Window_Refresh :: struct {
+    window: &Window
+}
+
+Event_Window_Focus :: struct {
+    window:  &Window
+    focused: bool
+}
+
+Event_Window_Iconify :: struct {
+    window:    &Window
+    iconified: bool
+}
+
+Event_Window_Maximize :: struct {
+    window:    &Window
+    maximized: bool
+}
+
+Event_Framebuffer_Size :: struct {
+    window: &Window
+    width:  int
+    height: int
+}
+
+Event_Window_Content_Scale :: struct {
+    window: &Window
+    xscale: float
+    yscale: float
+}
+
+Event_Mouse_Button :: struct {
+    window: &Window
+    button: int
+    action: int
+    mods:   int
+}
+
+Event_Cursor_Pos :: struct {
+    window: &Window
+    xpos:   double
+    ypos:   double
+}
+
+Event_Cursor_Enter :: struct {
+    window:  &Window
+    entered: bool
+}
+
+Event_Scroll :: struct {
+    window:  &Window
+    xoffset: double
+    yoffset: double
+}
+
+Event_Key :: struct {
+    window:   &Window
+    key:      int
+    scancode: int
+    action:   int
+    mods:     int
+}
+
+Event_Char :: struct {
+    window:    &Window
+    codepoint: rune
+}
+
+Event_Char_Mods :: struct {
+    window:    &Window
+    codepoint: rune
+    mods:      int
+}
+
+Event_Drop :: struct {
+    window: &Window
+    paths:  []&char
+}
+
+Event_Monitor :: struct {
+    monitor: &Monitor
+    event:   int
+}
+
+Event_Joystick :: struct {
+    jid:   int
+    event: int
+}
+
+begin_immediate_events :: (window: &Window) {
+    if immediate_events_state.began {
+        return
+    }
+
+    immediate_events_state.window_pos = SetWindowPosCallback(window, (window: &Window, xpos: s32, ypos: s32) {
+        events.push(Event_Window_Pos {window, xpos, ypos})
+    })
+
+    immediate_events_state.window_size = SetWindowSizeCallback(window, (window: &Window, width: int, height: int) {
+        events.push(Event_Window_Size {window, width, height})
+    })
+
+    immediate_events_state.window_close = SetWindowCloseCallback(window, (window: &Window) {
+        events.push(Event_Window_Close {window})
+    })
+
+    immediate_events_state.window_refresh = SetWindowRefreshCallback(window, (window: &Window) {
+        events.push(Event_Window_Refresh {window})
+    })
+
+    immediate_events_state.window_focus = SetWindowFocusCallback(window, (window: &Window, focused: int) {
+        events.push(Event_Window_Focus {window, bool(focused)})
+    })
+
+    immediate_events_state.window_iconify = SetWindowIconifyCallback(window, (window: &Window, iconified: int) {
+        events.push(Event_Window_Iconify {window, bool(iconified)})
+    })
+
+    immediate_events_state.window_maximize = SetWindowMaximizeCallback(window, (window: &Window, maximized: int) {
+        events.push(Event_Window_Maximize {window, bool(maximized)})
+    })
+
+    immediate_events_state.frame_buffer_size = SetFramebufferSizeCallback(window, (window: &Window, width: int, height: int) {
+        events.push(Event_Framebuffer_Size {window, width, height})
+    })
+
+    immediate_events_state.window_content_scale = SetWindowContentScaleCallback(window, (window: &Window, xscale: float, yscale: float) {
+        events.push(Event_Window_Content_Scale {window, xscale, yscale})
+    })
+
+    immediate_events_state.mouse_button = SetMouseButtonCallback(window, (window: &Window, button: int, action: int, mods: int) {
+        events.push(Event_Mouse_Button {window, button, action, mods})
+    })
+
+    immediate_events_state.cursor_pos = SetCursorPosCallback(window, (window: &Window, xpos: double, ypos: double) {
+        events.push(Event_Cursor_Pos {window, xpos, ypos})
+    })
+
+    immediate_events_state.cursor_enter = SetCursorEnterCallback(window, (window: &Window, entered: int) {
+        events.push(Event_Cursor_Enter {window, bool(entered)})
+    })
+
+    immediate_events_state.scroll = SetScrollCallback(window, (window: &Window, xoffset: double, yoffset: double) {
+        events.push(Event_Scroll {window, xoffset, yoffset})
+    })
+
+    immediate_events_state.key = SetKeyCallback(window, (window: &Window, key: int, scancode: int, action: int, mods: int) {
+        events.push(Event_Key {window, key, scancode, action, mods})
+    })
+
+    immediate_events_state.char = SetCharCallback(window, (window: &Window, codepoint: uint) {
+        events.push(Event_Char {window, rune(codepoint)})
+    })
+
+    immediate_events_state.char_mods = SetCharModsCallback(window, (window: &Window, codepoint: uint, mods: int) {
+        events.push(Event_Char_Mods {window, rune(codepoint), mods})
+    })
+
+    immediate_events_state.drop = SetDropCallback(window, (window: &Window, path_count: int, paths: &&char) {
+        events.push(Event_Drop {window, []&char(paths, path_count)})
+    })
+
+    immediate_events_state.monitor = SetMonitorCallback((monitor: &Monitor, event: int) {
+        events.push(Event_Monitor {monitor, event})
+    })
+
+    immediate_events_state.joystick = SetJoystickCallback((jid: int, event: int) {
+        events.push(Event_Joystick {jid, event})
+    })
+
+    immediate_events_state.began = true
+}
+
+get_immediate_events :: () -> []Event {
+    es := events[..]
+    events.count = 0
+    return es
+}
+
+end_immediate_events :: (window: &Window) {
+    if !immediate_events_state.began {
+        return
+    }
+
+    SetWindowPosCallback(window, immediate_events_state.window_pos)
+    SetWindowSizeCallback(window, immediate_events_state.window_size)
+    SetWindowCloseCallback(window, immediate_events_state.window_close)
+    SetWindowRefreshCallback(window, immediate_events_state.window_refresh)
+    SetWindowFocusCallback(window, immediate_events_state.window_focus)
+    SetWindowIconifyCallback(window, immediate_events_state.window_iconify)
+    SetWindowMaximizeCallback(window, immediate_events_state.window_maximize)
+    SetFramebufferSizeCallback(window, immediate_events_state.frame_buffer_size)
+    SetWindowContentScaleCallback(window, immediate_events_state.window_content_scale)
+    SetMouseButtonCallback(window, immediate_events_state.mouse_button)
+    SetCursorPosCallback(window, immediate_events_state.cursor_pos)
+    SetCursorEnterCallback(window, immediate_events_state.cursor_enter)
+    SetScrollCallback(window, immediate_events_state.scroll)
+    SetKeyCallback(window, immediate_events_state.key)
+    SetCharCallback(window, immediate_events_state.char)
+    SetCharModsCallback(window, immediate_events_state.char_mods)
+    SetDropCallback(window, immediate_events_state.drop)
+    SetMonitorCallback(immediate_events_state.monitor)
+    SetJoystickCallback(immediate_events_state.joystick)
+
+    immediate_events_state.began = false
+    events.free()
+}
+
+events: [..]Event
+
+#private...
+immediate_events_state:  struct {
+    began:                bool
+    window_pos:           Window_Pos_Fun
+    window_size:          Window_Size_Fun
+    window_close:         Window_Close_Fun
+    window_refresh:       Window_Refresh_Fun
+    window_focus:         Window_Focus_Fun
+    window_iconify:       Window_Iconify_Fun
+    window_maximize:      Window_Maximize_Fun
+    frame_buffer_size:    Framebuffer_Size_Fun
+    window_content_scale: Window_Content_Scale_Fun
+    mouse_button:         Mouse_Button_Fun
+    cursor_pos:           Cursor_Pos_Fun
+    cursor_enter:         Cursor_Enter_Fun
+    scroll:               Scroll_Fun
+    key:                  Key_Fun
+    char:                 Char_Fun
+    char_mods:            Char_Mods_Fun
+    drop:                 Drop_Fun
+    monitor:              Monitor_Fun
+    joystick:             Joystick_Fun
+}
+
+gl :: #import "opengl"

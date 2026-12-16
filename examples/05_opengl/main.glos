@@ -9,8 +9,9 @@
 // Demonstrate:
 //
 //     - GLFW
+//     - GLFW Helpers
 //     - OpenGL
-//     - OpenGL Rendering helpers
+//     - OpenGL Rendering Helpers
 //
 // Dependencies:
 //
@@ -20,31 +21,22 @@
 //
 
 main :: () {
-    glfw.SetErrorCallback((code: s32, description: &s8) {
-        eprintln("Error: GLFW: \{string(description)}")
-    })
-
-    glfw.Init()
+    // In this example, we are going to use some helper functions defined in the GLFW module.
+    //
+    // See 'std/glfw/helpers.glos' for more information.
     defer glfw.Terminate()
 
-    glfw.WindowHint(glfw.CONTEXT_VERSION_MAJOR, 3)
-    glfw.WindowHint(glfw.CONTEXT_VERSION_MINOR, 3)
-    glfw.WindowHint(glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE)
-
-    window := glfw.CreateWindow(800, 600, "Hello Triangle", null, null)
+    width  := s32(800)
+    height := s32(600)
+    window := glfw.open_window(width, height, "OpenGL Example")
     if window == null {
         os.exit(1)
     }
     defer glfw.DestroyWindow(window)
 
-    glfw.MakeContextCurrent(window)
-
-    // Load upto OpenGL 3.3
-    gl.load(3, 3, glfw.GetProcAddress)
-
-    // Blending
-    gl.Enable(gl.BLEND)
-    gl.BlendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+    // Switch to the immediate events API for convenience
+    glfw.begin_immediate_events(window)
+    defer glfw.end_immediate_events(window)
 
     // Load the fonts
     roboto := glr.load_font_from_file("Roboto-Bold.ttf")!
@@ -60,17 +52,22 @@ main :: () {
     t3l_av1v_impressed := glr.load_texture_from_file("t3v_av1v_impressed.jpg")!
     defer t3l_av1v_impressed.free()
 
-    for !bool(glfw.WindowShouldClose(window)) {
+    for !glfw.WindowShouldClose(window) {
+        for _, it := range glfw.get_immediate_events() {
+            // The immediate events API is much more convenient compared to the callback model of GLFW.
+            if it == glfw.Event_Window_Size {
+                width  = it.width
+                height = it.height
+            }
+        }
+
         time := f32((time.get_monotonic()! - time.UNIX_EPOCH).to_f64())
 
-        w, h: s32
-        glfw.GetWindowSize(window, &w, &h)
-
-        glr.begin(w, h)
+        glr.begin(width, height)
         glr.clear_background({0.05, 0.02, 0.0, 1.0})
 
-        w := f32(w)
-        h := f32(h)
+        w := f32(width)
+        h := f32(height)
 
         // Rotating square
         {

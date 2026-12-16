@@ -55,7 +55,7 @@ Cursor :: struct {}
  *
  *  @ingroup init
  */
-Allocate_Fun :: (_: size_t, _: rawptr) -> rawptr
+Allocate_Fun :: (size: size_t, user: rawptr) -> rawptr
 
 /*! @brief The function pointer type for memory reallocation callbacks.
  *
@@ -111,7 +111,7 @@ Allocate_Fun :: (_: size_t, _: rawptr) -> rawptr
  *
  *  @ingroup init
  */
-Reallocate_Fun :: (_: rawptr, _: size_t, _: rawptr) -> rawptr
+Reallocate_Fun :: (block: rawptr, size: size_t, user: rawptr) -> rawptr
 
 /*! @brief The function pointer type for memory deallocation callbacks.
  *
@@ -153,7 +153,7 @@ Reallocate_Fun :: (_: rawptr, _: size_t, _: rawptr) -> rawptr
  *
  *  @ingroup init
  */
-Deallocate_Fun :: (_: rawptr, _: rawptr)
+Deallocate_Fun :: (block: rawptr, user: rawptr)
 
 /*! @brief The function pointer type for error callbacks.
  *
@@ -177,7 +177,7 @@ Deallocate_Fun :: (_: rawptr, _: rawptr)
  *
  *  @ingroup init
  */
-Error_Fun :: (_: int, _: &char)
+Error_Fun :: (error_code: int, description: &char)
 
 /*! @brief The function pointer type for window position callbacks.
  *
@@ -200,7 +200,7 @@ Error_Fun :: (_: int, _: &char)
  *
  *  @ingroup window
  */
-Window_Pos_Fun :: (_: &Window, _: int, _: int)
+Window_Pos_Fun :: (window: &Window, xpos: int, ypos: int)
 
 /*! @brief The function pointer type for window size callbacks.
  *
@@ -222,7 +222,7 @@ Window_Pos_Fun :: (_: &Window, _: int, _: int)
  *
  *  @ingroup window
  */
-Window_Size_Fun :: (_: &Window, _: int, _: int)
+Window_Size_Fun :: (window: &Window, width: int, height: int)
 
 /*! @brief The function pointer type for window close callbacks.
  *
@@ -242,7 +242,7 @@ Window_Size_Fun :: (_: &Window, _: int, _: int)
  *
  *  @ingroup window
  */
-Window_Close_Fun :: (_: &Window)
+Window_Close_Fun :: (window: &Window)
 
 /*! @brief The function pointer type for window content refresh callbacks.
  *
@@ -262,7 +262,7 @@ Window_Close_Fun :: (_: &Window)
  *
  *  @ingroup window
  */
-Window_Refresh_Fun :: (_: &Window)
+Window_Refresh_Fun :: (window: &Window)
 
 /*! @brief The function pointer type for window focus callbacks.
  *
@@ -283,7 +283,7 @@ Window_Refresh_Fun :: (_: &Window)
  *
  *  @ingroup window
  */
-Window_Focus_Fun :: (_: &Window, _: int)
+Window_Focus_Fun :: (window: &Window, focused: int)
 
 /*! @brief The function pointer type for window iconify callbacks.
  *
@@ -304,7 +304,7 @@ Window_Focus_Fun :: (_: &Window, _: int)
  *
  *  @ingroup window
  */
-Window_Iconify_Fun :: (_: &Window, _: int)
+Window_Iconify_Fun :: (window: &Window, iconified: int)
 
 /*! @brief The function pointer type for window maximize callbacks.
  *
@@ -325,7 +325,7 @@ Window_Iconify_Fun :: (_: &Window, _: int)
  *
  *  @ingroup window
  */
-Window_Maximize_Fun :: (_: &Window, _: int)
+Window_Maximize_Fun :: (window: &Window, maximized: int)
 
 /*! @brief The function pointer type for framebuffer size callbacks.
  *
@@ -346,7 +346,7 @@ Window_Maximize_Fun :: (_: &Window, _: int)
  *
  *  @ingroup window
  */
-Frame_Buffer_Size_Fun :: (_: &Window, _: int, _: int)
+Framebuffer_Size_Fun :: (window: &Window, width: int, height: int)
 
 /*! @brief The function pointer type for window content scale callbacks.
  *
@@ -367,7 +367,7 @@ Frame_Buffer_Size_Fun :: (_: &Window, _: int, _: int)
  *
  *  @ingroup window
  */
-Window_Content_Scale_Fun :: (_: &Window, _: float, _: float)
+Window_Content_Scale_Fun :: (window: &Window, xscale: float, yscale: float)
 
 /*! @brief The function pointer type for mouse button callbacks.
  *
@@ -393,7 +393,7 @@ Window_Content_Scale_Fun :: (_: &Window, _: float, _: float)
  *
  *  @ingroup input
  */
-Mouse_Button_Fun :: (_: &Window, _: int, _: int, _: int)
+Mouse_Button_Fun :: (window: &Window, button: int, action: int, mods: int)
 
 /*! @brief The function pointer type for cursor position callbacks.
  *
@@ -416,7 +416,7 @@ Mouse_Button_Fun :: (_: &Window, _: int, _: int, _: int)
  *
  *  @ingroup input
  */
-Cursor_Pos_Fun :: (_: &Window, _: double, _: double)
+Cursor_Pos_Fun :: (window: &Window, xpos: double, ypos: double)
 
 /*! @brief The function pointer type for cursor enter/leave callbacks.
  *
@@ -437,7 +437,7 @@ Cursor_Pos_Fun :: (_: &Window, _: double, _: double)
  *
  *  @ingroup input
  */
-Cursor_Enter_Fun :: (_: &Window, _: int)
+Cursor_Enter_Fun :: (window: &Window, entered: int)
 
 /*! @brief The function pointer type for scroll callbacks.
  *
@@ -458,7 +458,7 @@ Cursor_Enter_Fun :: (_: &Window, _: int)
  *
  *  @ingroup input
  */
-Scroll_Fun :: (_: &Window, _: double, _: double)
+Scroll_Fun :: (window: &Window, xoffset: double, yoffset: double)
 
 /*! @brief The function pointer type for keyboard key callbacks.
  *
@@ -484,7 +484,7 @@ Scroll_Fun :: (_: &Window, _: double, _: double)
  *
  *  @ingroup input
  */
-Key_Fun :: (_: &Window, _: int, _: int, _: int, _: int)
+Key_Fun :: (window: &Window, key: int, scancode: int, action: int, mods: int)
 
 /*! @brief The function pointer type for Unicode character callbacks.
  *
@@ -505,7 +505,7 @@ Key_Fun :: (_: &Window, _: int, _: int, _: int, _: int)
  *
  *  @ingroup input
  */
-Char_Fun :: (_: &Window, _: uint)
+Char_Fun :: (window: &Window, codepoint: uint)
 
 /*! @brief The function pointer type for Unicode character with modifiers
  *  callbacks.
@@ -532,7 +532,7 @@ Char_Fun :: (_: &Window, _: uint)
  *
  *  @ingroup input
  */
-Char_Mods_Fun :: (_: &Window, _: uint, _: int)
+Char_Mods_Fun :: (window: &Window, codepoint: uint, mods: int)
 
 /*! @brief The function pointer type for path drop callbacks.
  *
@@ -556,7 +556,7 @@ Char_Mods_Fun :: (_: &Window, _: uint, _: int)
  *
  *  @ingroup input
  */
-Drop_Fun :: (_: &Window, _: int, _: &&char)
+Drop_Fun :: (window: &Window, path_count: int, paths: &&char)
 
 /*! @brief The function pointer type for monitor configuration callbacks.
  *
@@ -577,7 +577,7 @@ Drop_Fun :: (_: &Window, _: int, _: &&char)
  *
  *  @ingroup monitor
  */
-Monitor_Fun :: (_: &Monitor, _: int)
+Monitor_Fun :: (monitor: &Monitor, event: int)
 
 /*! @brief The function pointer type for joystick configuration callbacks.
  *
@@ -598,7 +598,7 @@ Monitor_Fun :: (_: &Monitor, _: int)
  *
  *  @ingroup input
  */
-Joystick_Fun :: (_: int, _: int)
+Joystick_Fun :: (jid: int, event: int)
 
 /*! @brief Video mode type.
  *
@@ -1859,7 +1859,7 @@ extern {
      *  @ingroup window
      */
     #link "glfwWindowShouldClose"
-    WindowShouldClose :: (window: &Window) -> int
+    WindowShouldClose :: (window: &Window) -> bool
 
     /*! @brief Sets the close flag of the specified window.
      *
@@ -3063,7 +3063,7 @@ extern {
      *  void function_name(Window* window, int width, int height)
      *  @endcode
      *  For more information about the callback parameters, see the
-     *  [function pointer type](@ref Frame_Buffer_Size_Fun).
+     *  [function pointer type](@ref Framebuffer_Size_Fun).
      *
      *  @errors Possible errors include @ref GLFW_NOT_INITIALIZED.
      *
@@ -3076,7 +3076,7 @@ extern {
      *  @ingroup window
      */
     #link "glfwSetFramebufferSizeCallback"
-    SetFramebufferSizeCallback :: (window: &Window, callback: Frame_Buffer_Size_Fun) -> Frame_Buffer_Size_Fun
+    SetFramebufferSizeCallback :: (window: &Window, callback: Framebuffer_Size_Fun) -> Framebuffer_Size_Fun
 
     /*! @brief Sets the window content scale callback for the specified window.
      *
