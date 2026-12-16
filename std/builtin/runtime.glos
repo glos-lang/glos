@@ -86,12 +86,14 @@ runtime_init :: inline (argc: C.int, argv: &&C.char) {
 
 runtime_deinit :: () {
     mem.free(os.args.data)
+    flag.flags.defs.free()
 }
 
 C       :: #import "C"
 os      :: #import "os"
 fmt     :: #import "fmt"
 mem     :: #import "memory"
+flag    :: #import "flag"
 strings :: #import "strings"
 
 #if PLATFORM == .WINDOWS {

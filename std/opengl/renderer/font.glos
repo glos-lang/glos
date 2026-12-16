@@ -34,32 +34,23 @@ prepare_text :: (font: Font, text: string, size: f32, reentrant := false) -> Vec
         return {}
     }
 
+    scale   := select_size(font, size)
+    metrics := font.face.size.metrics
+    ascent  := (f32(metrics.ascender)  / 64.0) * scale
+    descent := (f32(metrics.descender) / 64.0) * scale
+    span    := ascent - descent
+    if span > 0 {
+        ascent *= size / span
+    } else {
+        ascent = size
+    }
+
     for _, cp := range text {
         g := r.font_glyphs_cache.get({cp, font, size})
         if g == null {
             g = r.font_glyphs_cache.put({cp, font, size})
 
-            if bool(font.face.face_flags & .SCALABLE) {
-                ft.Set_Pixel_Sizes(font.face, 0, u32(size))
-            } else {
-                best_idx:  s32
-                best_diff: f32 = math.INFINITY
-                for i := range font.face.num_fixed_sizes {
-                    strike_px := f32(mem.offset(font.face.available_sizes, s64(i)).y_ppem) / 64.0
-                    if strike_px <= 0 {
-                        strike_px = f32(mem.offset(font.face.available_sizes, s64(i)).height)
-                    }
-
-                    diff := (strike_px - size).abs()
-                    if diff < best_diff {
-                        best_diff = diff
-                        best_idx = i
-                    }
-                }
-                ft.Select_Size(font.face, best_idx)
-            }
-
-            flags := ft.Load_Flags.RENDER
+            flags := ft.Load_Flags.RENDER | .NO_HINTING
             if bool(font.face.face_flags & .COLOR) {
                 flags |= .COLOR
             }
@@ -70,10 +61,6 @@ prepare_text :: (font: Font, text: string, size: f32, reentrant := false) -> Vec
 
                 src_w := s64(bitmap.width)
                 src_h := s64(bitmap.rows)
-                scale := f32(1.0)
-                if !bool(font.face.face_flags & .SCALABLE) && src_h > 0 {
-                    scale = size / f32(src_h)
-                }
 
                 g.w       = s64(f32(src_w) * scale)
                 g.h       = s64(f32(src_h) * scale)
@@ -136,7 +123,6 @@ prepare_text :: (font: Font, text: string, size: f32, reentrant := false) -> Vec
                     rawptr(&r.font_atlas.pixels[r.font_atlas.y * FONT_ATLAS_SIZE + r.font_atlas.x])
                 )
                 gl.PixelStorei(gl.UNPACK_ROW_LENGTH, 0)
-                gl.GenerateMipmap(gl.TEXTURE_2D)
                 gl.BindTexture(gl.TEXTURE_2D, 0)
 
                 r.font_atlas.x += src_w + FONT_ATLAS_PADDING
@@ -149,26 +135,48 @@ prepare_text :: (font: Font, text: string, size: f32, reentrant := false) -> Vec
         r.font_glyphs_prepared.push(*g)
     }
 
-    for _, pg := range r.font_glyphs_prepared {
-        r.font_bearing_prepared = max(r.font_bearing_prepared, pg.bearing.y)
-    }
+    r.font_bearing_prepared = ascent
 
     pen_x: f32
     max_x: f32
-    min_y: f32
-    max_y: f32
     for _, pg := range r.font_glyphs_prepared {
-        gw := f32(pg.w)
-        gh := f32(pg.h)
         gx := pen_x + pg.bearing.x
-        gy := r.font_bearing_prepared - pg.bearing.y
         pen_x += pg.advance
-        max_x = max(max_x, max(gx + gw, pen_x))
-        min_y = min(min_y, gy)
-        max_y = max(max_y, gy + gh)
+        max_x = max(max_x, max(gx + f32(pg.w), pen_x))
     }
 
-    return {max_x, max_y - min_y, 0}
+    return {max_x, size, 0}
+
+    // Selects the face size and returns the scale to apply to glyph bitmaps and metrics.
+    // Scalable fonts render at the requested size (scale 1). Bitmap fonts pick the closest
+    // strike and scale from that strike's pixel size.
+    select_size :: (font: Font, size: f32) -> f32 {
+        if bool(font.face.face_flags & .SCALABLE) {
+            ft.Set_Pixel_Sizes(font.face, 0, u32(size))
+            return 1.0
+        }
+
+        best_idx:    s32
+        best_diff:   f32 = math.INFINITY
+        best_strike: f32 = size
+        for i := range font.face.num_fixed_sizes {
+            strike_px := f32(mem.offset(font.face.available_sizes, s64(i)).y_ppem) / 64.0
+            if strike_px <= 0 {
+                strike_px = f32(mem.offset(font.face.available_sizes, s64(i)).height)
+            }
+
+            diff := (strike_px - size).abs()
+            if diff < best_diff {
+                best_diff   = diff
+                best_idx    = i
+                best_strike = strike_px
+            }
+        }
+
+        ft.Select_Size(font.face, best_idx)
+        return if best_strike > 0 then size / best_strike else 1.0
+    }
+
 }
 
 draw_prepared_text :: (p: Vector3, color: Vector4) {
@@ -179,11 +187,13 @@ draw_prepared_text :: (p: Vector3, color: Vector4) {
     use_texture_shader(r.font_texture)
     for _, pg := range r.font_glyphs_prepared {
         g := p + {pg.bearing.x, r.font_bearing_prepared - pg.bearing.y}
+        g.x = (g.x + 0.5).round()
+        g.y = (g.y + 0.5).round()
         draw_quad(
             g,
-            g + {f32(pg.w), 0, 0},
-            g + {f32(pg.w), f32(pg.h), 0},
-            g + {0, f32(pg.h), 0},
+            g + {f32(pg.w)},
+            g + {f32(pg.w), f32(pg.h)},
+            g + {0, f32(pg.h)},
             if pg.colored then 1 else color,
             uv0 = pg.uv0,
             uv1 = pg.uv1,
@@ -211,7 +221,7 @@ init :: () -> error {
         r.font_texture      = load_texture_from_memory(rawptr(r.font_atlas.pixels.data), FONT_ATLAS_SIZE, FONT_ATLAS_SIZE, sizeof(Pixel))
 
         gl.BindTexture(gl.TEXTURE_2D, r.font_texture.id)
-        gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+        gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
         gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
         gl.BindTexture(gl.TEXTURE_2D, 0)
 
