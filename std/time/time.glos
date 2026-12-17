@@ -75,13 +75,11 @@ Calendar_Time :: struct {
         return from_timespec(ts), null
     }
 
-    from_timespec :: (ts: posix.timespec) -> Time {
-        return from_seconds(ts.tv_sec) + from_nanoseconds(ts.tv_nsec) + UNIX_EPOCH
+    from_timespec :: inline (ts: posix.timespec) -> Time {
+        return from_seconds(ts.tv_sec) + from_nanoseconds(ts.tv_nsec)
     }
 
     to_timespec :: (this: Time) -> posix.timespec, bool {
-        this -= UNIX_EPOCH
-
         seconds: s64
         divided := this / Time(s128(1_000_000_000_000_000))
         if divided.high == 0 {
