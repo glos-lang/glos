@@ -180,7 +180,7 @@ from_calendar :: (ct: Calendar_Time) -> Time, error {
             return {}, C.get_errno()
         }
 
-        return from_seconds(ts) + from_milliseconds(s64(ct.millisecond)) + UNIX_EPOCH, null
+        return from_seconds(ts) + from_milliseconds(s64(ct.millisecond)), null
     }
 }
 
