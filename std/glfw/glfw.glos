@@ -3110,91 +3110,6 @@ extern {
     #link "glfwSetWindowContentScaleCallback"
     SetWindowContentScaleCallback :: (window: &Window, callback: Window_Content_Scale_Fun) -> Window_Content_Scale_Fun
 
-    /*! @brief Processes all pending events.
-     *
-     *  This function processes only those events that are already in the event
-     *  queue and then returns immediately.  Processing events will cause the window
-     *  and input callbacks associated with those events to be called.
-     *
-     *  On some platforms, a window move, resize or menu operation will cause event
-     *  processing to block.  This is due to how event processing is designed on
-     *  those platforms.  You can use the
-     *  [window refresh callback](@ref window_refresh) to redraw the contents of
-     *  your window when necessary during such operations.
-     *
-     *  Do not assume that callbacks you set will _only_ be called in response to
-     *  event processing functions like this one.  While it is necessary to poll for
-     *  events, window systems that require GLFW to register callbacks of its own
-     *  can pass events to GLFW in response to many window system function calls.
-     *  GLFW will pass those events on to the application callbacks before
-     *  returning.
-     *
-     *  Event processing is not required for joystick input to work.
-     *
-     *  @errors Possible errors include @ref GLFW_NOT_INITIALIZED and @ref
-     *  GLFW_PLATFORM_ERROR.
-     *
-     *  @reentrancy This function must not be called from a callback.
-     *
-     *  @thread_safety This function must only be called from the main thread.
-     *
-     *  @sa @ref events
-     *  @sa @ref glfwWaitEvents
-     *  @sa @ref glfwWaitEventsTimeout
-     *
-     *  @since Added in version 1.0.
-     *
-     *  @ingroup window
-     */
-    #link "glfwPollEvents"
-    PollEvents :: ()
-
-    /*! @brief Waits until events are queued and processes them.
-     *
-     *  This function puts the calling thread to sleep until at least one event is
-     *  available in the event queue.  Once one or more events are available,
-     *  it behaves exactly like @ref glfwPollEvents, i.e. the events in the queue
-     *  are processed and the function then returns immediately.  Processing events
-     *  will cause the window and input callbacks associated with those events to be
-     *  called.
-     *
-     *  Since not all events are associated with callbacks, this function may return
-     *  without a callback having been called even if you are monitoring all
-     *  callbacks.
-     *
-     *  On some platforms, a window move, resize or menu operation will cause event
-     *  processing to block.  This is due to how event processing is designed on
-     *  those platforms.  You can use the
-     *  [window refresh callback](@ref window_refresh) to redraw the contents of
-     *  your window when necessary during such operations.
-     *
-     *  Do not assume that callbacks you set will _only_ be called in response to
-     *  event processing functions like this one.  While it is necessary to poll for
-     *  events, window systems that require GLFW to register callbacks of its own
-     *  can pass events to GLFW in response to many window system function calls.
-     *  GLFW will pass those events on to the application callbacks before
-     *  returning.
-     *
-     *  Event processing is not required for joystick input to work.
-     *
-     *  @errors Possible errors include @ref GLFW_NOT_INITIALIZED and @ref
-     *  GLFW_PLATFORM_ERROR.
-     *
-     *  @reentrancy This function must not be called from a callback.
-     *
-     *  @thread_safety This function must only be called from the main thread.
-     *
-     *  @sa @ref events
-     *  @sa @ref glfwPollEvents
-     *  @sa @ref glfwWaitEventsTimeout
-     *
-     *  @since Added in version 2.5.
-     *
-     *  @ingroup window
-     */
-    #link "glfwWaitEvents"
-    WaitEvents :: ()
-
     /*! @brief Waits with timeout until events are queued and processes them.
      *
      *  This function puts the calling thread to sleep until at least one event is
@@ -5025,6 +4940,97 @@ extern {
      */
     #link "glfwGetRequiredInstanceExtensions"
     GetRequiredInstanceExtensions :: (count: &uint32_t) -> &&char
+}
+
+/*! @brief Processes all pending events.
+ *
+ *  This function processes only those events that are already in the event
+ *  queue and then returns immediately.  Processing events will cause the window
+ *  and input callbacks associated with those events to be called.
+ *
+ *  On some platforms, a window move, resize or menu operation will cause event
+ *  processing to block.  This is due to how event processing is designed on
+ *  those platforms.  You can use the
+ *  [window refresh callback](@ref window_refresh) to redraw the contents of
+ *  your window when necessary during such operations.
+ *
+ *  Do not assume that callbacks you set will _only_ be called in response to
+ *  event processing functions like this one.  While it is necessary to poll for
+ *  events, window systems that require GLFW to register callbacks of its own
+ *  can pass events to GLFW in response to many window system function calls.
+ *  GLFW will pass those events on to the application callbacks before
+ *  returning.
+ *
+ *  Event processing is not required for joystick input to work.
+ *
+ *  @errors Possible errors include @ref GLFW_NOT_INITIALIZED and @ref
+ *  GLFW_PLATFORM_ERROR.
+ *
+ *  @reentrancy This function must not be called from a callback.
+ *
+ *  @thread_safety This function must only be called from the main thread.
+ *
+ *  @sa @ref events
+ *  @sa @ref glfwWaitEvents
+ *  @sa @ref glfwWaitEventsTimeout
+ *
+ *  @since Added in version 1.0.
+ *
+ *  @ingroup window
+ */
+PollEvents :: inline () {
+    events.count = 0
+    glfwPollEvents()
+    extern { glfwPollEvents :: () }
+}
+
+/*! @brief Waits until events are queued and processes them.
+ *
+ *  This function puts the calling thread to sleep until at least one event is
+ *  available in the event queue.  Once one or more events are available,
+ *  it behaves exactly like @ref glfwPollEvents, i.e. the events in the queue
+ *  are processed and the function then returns immediately.  Processing events
+ *  will cause the window and input callbacks associated with those events to be
+ *  called.
+ *
+ *  Since not all events are associated with callbacks, this function may return
+ *  without a callback having been called even if you are monitoring all
+ *  callbacks.
+ *
+ *  On some platforms, a window move, resize or menu operation will cause event
+ *  processing to block.  This is due to how event processing is designed on
+ *  those platforms.  You can use the
+ *  [window refresh callback](@ref window_refresh) to redraw the contents of
+ *  your window when necessary during such operations.
+ *
+ *  Do not assume that callbacks you set will _only_ be called in response to
+ *  event processing functions like this one.  While it is necessary to poll for
+ *  events, window systems that require GLFW to register callbacks of its own
+ *  can pass events to GLFW in response to many window system function calls.
+ *  GLFW will pass those events on to the application callbacks before
+ *  returning.
+ *
+ *  Event processing is not required for joystick input to work.
+ *
+ *  @errors Possible errors include @ref GLFW_NOT_INITIALIZED and @ref
+ *  GLFW_PLATFORM_ERROR.
+ *
+ *  @reentrancy This function must not be called from a callback.
+ *
+ *  @thread_safety This function must only be called from the main thread.
+ *
+ *  @sa @ref events
+ *  @sa @ref glfwPollEvents
+ *  @sa @ref glfwWaitEventsTimeout
+ *
+ *  @since Added in version 2.5.
+ *
+ *  @ingroup window
+ */
+WaitEvents :: inline () {
+    events.count = 0
+    glfwWaitEvents()
+    extern { glfwWaitEvents :: () }
 }
 
 #import  "C"

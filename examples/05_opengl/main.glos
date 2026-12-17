@@ -21,22 +21,16 @@
 //
 
 main :: () {
-    // In this example, we are going to use some helper functions defined in the GLFW module.
-    //
-    // See 'std/glfw/helpers.glos' for more information.
+    // In this example, we are going to use an immediate API defined in the standard modules for convenience.
     defer glfw.Terminate()
 
     width  := s32(800)
     height := s32(600)
-    window := glfw.open_window(width, height, "OpenGL Example")
+    window := glfw.open_window(width, height, "OpenGL Example", use_immediate_events = true)
     if window == null {
         os.exit(1)
     }
     defer glfw.DestroyWindow(window)
-
-    // Switch to the immediate events API for convenience
-    glfw.begin_immediate_events(window)
-    defer glfw.end_immediate_events(window)
 
     // Load the fonts
     roboto := glr.load_font_from_file("Roboto-Bold.ttf")!
@@ -53,7 +47,7 @@ main :: () {
     defer t3l_av1v_impressed.free()
 
     for !glfw.WindowShouldClose(window) {
-        for _, it := range glfw.get_immediate_events() {
+        for _, it := range glfw.events {
             // The immediate events API is much more convenient compared to the callback model of GLFW.
             if it == glfw.Event_Window_Size {
                 width  = it.width
