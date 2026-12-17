@@ -33,6 +33,7 @@ open_window :: (
         atexit(() {
             Terminate()
             events.free()
+            memory.free()
         })
 
         initialized = true
@@ -122,7 +123,12 @@ open_window :: (
         })
 
         SetDropCallback(window, (window: &Window, path_count: int, paths: &&char) {
-            events.push(Event_Drop {window, []&char(paths, path_count)})
+            src := []&char(paths, path_count)
+            dst := mem.new_array(string, src.count, allocator = &memory)!
+            for i, it := range src {
+                dst[i] = string(it).clone(allocator = &memory)!
+            }
+            events.push(Event_Drop {window, dst})
         })
 
         SetMonitorCallback((monitor: &Monitor, event: int) {
@@ -250,7 +256,7 @@ Event_Char_Mods :: struct {
 
 Event_Drop :: struct {
     window: &Window
-    paths:  []&char
+    paths:  []string
 }
 
 Event_Monitor :: struct {
@@ -265,4 +271,9 @@ Event_Joystick :: struct {
 
 events: [..]Event
 
-gl :: #import "opengl"
+#private
+memory := arena.Arena {capacity = 16 * 1024 * 1024}
+
+gl    :: #import "opengl"
+mem   :: #import "memory"
+arena :: #import "arena"

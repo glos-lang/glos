@@ -4980,6 +4980,7 @@ extern {
  */
 PollEvents :: inline () {
     events.count = 0
+    memory.head  = 0
     glfwPollEvents()
     extern { glfwPollEvents :: () }
 }
@@ -5029,6 +5030,7 @@ PollEvents :: inline () {
  */
 WaitEvents :: inline () {
     events.count = 0
+    memory.head  = 0
     glfwWaitEvents()
     extern { glfwWaitEvents :: () }
 }
