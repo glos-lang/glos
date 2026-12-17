@@ -22,8 +22,6 @@
 
 main :: () {
     // In this example, we are going to use an immediate API defined in the standard modules for convenience.
-    defer glfw.Terminate()
-
     width  := s32(800)
     height := s32(600)
     window := glfw.open_window(width, height, "OpenGL Example", use_immediate_events = true)
