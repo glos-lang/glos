@@ -79,7 +79,7 @@ main :: () {
         // Text
         {
             size := glr.prepare_text(roboto, "Hello, world!", 50)
-            glr.draw_prepared_text(({w, h} - size) / 2, {1, 1, 1, 1})
+            glr.draw_prepared_text({(w - size.x) / 2, (h - size.y) / 2}, {1, 1, 1, 1})
 
             // There is also a convenience wrapper function...
             glr.draw_text(emoji, "✊🍆💦🥰", {10, 10}, 50 + (1 + (4 * time).sin()) * 10, {1, 1, 1, 1})

@@ -27,7 +27,7 @@ load_font_from_memory :: (bytes: []u8) -> Font, error {
     return font, null
 }
 
-prepare_text :: (font: Font, text: string, size: f32, reentrant := false) -> Vector3 {
+prepare_text :: (font: Font, text: string, size: f32, reentrant := false) -> Vector2 {
     r.font_glyphs_prepared.count = 0
     r.font_bearing_prepared = 0
     if text == "" {
@@ -145,7 +145,7 @@ prepare_text :: (font: Font, text: string, size: f32, reentrant := false) -> Vec
         max_x = max(max_x, max(gx + f32(pg.w), pen_x))
     }
 
-    return {max_x, size, 0}
+    return {max_x, size}
 
     // Selects the face size and returns the scale to apply to glyph bitmaps and metrics.
     // Scalable fonts render at the requested size (scale 1). Bitmap fonts pick the closest
@@ -204,10 +204,10 @@ draw_prepared_text :: (p: Vector3, color: Vector4) {
     }
 }
 
-draw_text :: inline (font: Font, text: string, p: Vector3, size: f32, color: Vector4) -> Vector3 {
+draw_text :: inline (font: Font, text: string, p: Vector3, size: f32, color: Vector4) -> Vector2 {
     size := prepare_text(font, text, size)
     draw_prepared_text(p, color)
-    return {size.x, size.y, p.z}
+    return size
 }
 
 #private...

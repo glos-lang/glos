@@ -12,7 +12,7 @@ begin :: (width: s32, height: s32) {
         gl.BindBuffer(gl.ARRAY_BUFFER, r.vbo)
         gl.BufferData(gl.ARRAY_BUFFER, MAX_VERTICES * sizeof(r.vertices[0]), null, gl.DYNAMIC_DRAW)
 
-        r.vao = gl.create_vertex_array(Vertex)
+        r.vao = gl.create_vao(Vertex)
         gl.BindBuffer(gl.ARRAY_BUFFER, 0)
 
         r.color_shader, _  = gl.load_shader_from_sources(string(#embed "color.vert"), string(#embed "color.frag"))

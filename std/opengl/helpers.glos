@@ -1,4 +1,4 @@
-create_vertex_array :: (type: Type, location := #caller_location) -> u32 {
+create_vao :: (type: Type, location := #caller_location) -> u32 {
     vao: u32
     GenVertexArrays(1, &vao)
     BindVertexArray(vao)
