@@ -5038,7 +5038,10 @@ WaitEvents :: inline () {
 #import  "C"
 #library "glfw"
 
-#if #platform {
+#if #platform == {
+case .LINUX
+    // 🗿
+
 case .MACOS
     #library {
         "Cocoa.framework"
