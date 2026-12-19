@@ -32,8 +32,8 @@ open_window :: (
 
         atexit(() {
             Terminate()
-            events.free()
             memory.free()
+            immediate_events.free()
         })
 
         initialized = true
@@ -59,67 +59,67 @@ open_window :: (
 
     if use_immediate_events {
         SetWindowPosCallback(window, (window: &Window, xpos: s32, ypos: s32) {
-            events.push(Event_Window_Pos {window, xpos, ypos})
+            immediate_events.push(Event_Window_Pos {window, xpos, ypos})
         })
 
         SetWindowSizeCallback(window, (window: &Window, width: int, height: int) {
-            events.push(Event_Window_Size {window, width, height})
+            immediate_events.push(Event_Window_Size {window, width, height})
         })
 
         SetWindowCloseCallback(window, (window: &Window) {
-            events.push(Event_Window_Close {window})
+            immediate_events.push(Event_Window_Close {window})
         })
 
         SetWindowRefreshCallback(window, (window: &Window) {
-            events.push(Event_Window_Refresh {window})
+            immediate_events.push(Event_Window_Refresh {window})
         })
 
         SetWindowFocusCallback(window, (window: &Window, focused: int) {
-            events.push(Event_Window_Focus {window, bool(focused)})
+            immediate_events.push(Event_Window_Focus {window, bool(focused)})
         })
 
         SetWindowIconifyCallback(window, (window: &Window, iconified: int) {
-            events.push(Event_Window_Iconify {window, bool(iconified)})
+            immediate_events.push(Event_Window_Iconify {window, bool(iconified)})
         })
 
         SetWindowMaximizeCallback(window, (window: &Window, maximized: int) {
-            events.push(Event_Window_Maximize {window, bool(maximized)})
+            immediate_events.push(Event_Window_Maximize {window, bool(maximized)})
         })
 
         SetFramebufferSizeCallback(window, (window: &Window, width: int, height: int) {
-            events.push(Event_Framebuffer_Size {window, width, height})
+            immediate_events.push(Event_Framebuffer_Size {window, width, height})
         })
 
         SetWindowContentScaleCallback(window, (window: &Window, xscale: float, yscale: float) {
-            events.push(Event_Window_Content_Scale {window, xscale, yscale})
+            immediate_events.push(Event_Window_Content_Scale {window, xscale, yscale})
         })
 
         SetMouseButtonCallback(window, (window: &Window, button: int, action: int, mods: int) {
-            events.push(Event_Mouse_Button {window, button, action, mods})
+            immediate_events.push(Event_Mouse_Button {window, button, action, mods})
         })
 
         SetCursorPosCallback(window, (window: &Window, xpos: double, ypos: double) {
-            events.push(Event_Cursor_Pos {window, xpos, ypos})
+            immediate_events.push(Event_Cursor_Pos {window, xpos, ypos})
         })
 
         SetCursorEnterCallback(window, (window: &Window, entered: int) {
-            events.push(Event_Cursor_Enter {window, bool(entered)})
+            immediate_events.push(Event_Cursor_Enter {window, bool(entered)})
         })
 
         SetScrollCallback(window, (window: &Window, xoffset: double, yoffset: double) {
-            events.push(Event_Scroll {window, xoffset, yoffset})
+            immediate_events.push(Event_Scroll {window, xoffset, yoffset})
         })
 
         SetKeyCallback(window, (window: &Window, key: int, scancode: int, action: int, mods: int) {
-            events.push(Event_Key {window, key, scancode, action, mods})
+            immediate_events.push(Event_Key {window, key, scancode, action, mods})
         })
 
         SetCharCallback(window, (window: &Window, codepoint: uint) {
-            events.push(Event_Char {window, rune(codepoint)})
+            immediate_events.push(Event_Char {window, rune(codepoint)})
         })
 
         SetCharModsCallback(window, (window: &Window, codepoint: uint, mods: int) {
-            events.push(Event_Char_Mods {window, rune(codepoint), mods})
+            immediate_events.push(Event_Char_Mods {window, rune(codepoint), mods})
         })
 
         SetDropCallback(window, (window: &Window, path_count: int, paths: &&char) {
@@ -128,15 +128,15 @@ open_window :: (
             for i, it := range src {
                 dst[i] = string(it).clone(allocator = &memory)!
             }
-            events.push(Event_Drop {window, dst})
+            immediate_events.push(Event_Drop {window, dst})
         })
 
         SetMonitorCallback((monitor: &Monitor, event: int) {
-            events.push(Event_Monitor {monitor, event})
+            immediate_events.push(Event_Monitor {monitor, event})
         })
 
         SetJoystickCallback((jid: int, event: int) {
-            events.push(Event_Joystick {jid, event})
+            immediate_events.push(Event_Joystick {jid, event})
         })
     }
 
@@ -269,7 +269,7 @@ Event_Joystick :: struct {
     event: int
 }
 
-events: [..]Event
+immediate_events: [..]Event
 
 #private
 memory := arena.Arena {capacity = 16 * 1024 * 1024}

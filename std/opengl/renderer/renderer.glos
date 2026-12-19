@@ -71,6 +71,7 @@ use_texture_shader :: inline (texture: Texture) {
     gl.Uniform1i(r.texture_sampler, 0)
     gl.ActiveTexture(gl.TEXTURE0)
     gl.BindTexture(gl.TEXTURE_2D, u32(texture.id))
+    gl.BlendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
 }
 
 clear_background :: inline (color: Vector4) {
@@ -138,12 +139,19 @@ Renderer :: struct {
     texture_sampler:    s32
     texture_projection: s32
 
-    font_state:            ft.Library
-    font_atlas:            Font_Atlas
-    font_texture:          Texture
-    font_glyphs_cache:     map[struct { cp: rune; font: Font; size: f32 }]Font_Glyph
-    font_glyphs_prepared:  [..]Font_Glyph
-    font_bearing_prepared: f32
+    text_ft_library: ft.Library
+    text_hb_buffer:  &hb.Buffer
+
+    text_atlas:          Texture
+    text_atlas_x:        s64
+    text_atlas_y:        s64
+    text_atlas_h:        s64
+    text_atlas_changed:  bool
+
+    text_cache:    map[struct {font: &Font; r: rune; size: u32}]Text_Glyph
+    text_vertices: [..]Vertex
+
+    text_initialized: bool
 }
 
 Pixel   :: [4]u8
@@ -154,6 +162,11 @@ Vector4 :: math.Vector4
 r:  Renderer
 vb: [MAX_VERTICES]Vertex
 
-ft  :: #import "freetype"
-gl  :: #import "opengl"
-mem :: #import "memory"
+gl   :: #import "opengl"
+os   :: #import "os"
+mem  :: #import "memory"
+math :: #import "math"
+
+ft       :: #import "freetype"
+hb       :: #import "harfbuzz"
+utf8proc :: #import "utf8proc"

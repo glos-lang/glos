@@ -4979,8 +4979,8 @@ extern {
  *  @ingroup window
  */
 PollEvents :: inline () {
-    events.count = 0
     memory.head  = 0
+    immediate_events.count = 0
     glfwPollEvents()
     extern { glfwPollEvents :: () }
 }
@@ -5029,8 +5029,8 @@ PollEvents :: inline () {
  *  @ingroup window
  */
 WaitEvents :: inline () {
-    events.count = 0
     memory.head  = 0
+    immediate_events.count = 0
     glfwWaitEvents()
     extern { glfwWaitEvents :: () }
 }

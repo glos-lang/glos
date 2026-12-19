@@ -522,6 +522,7 @@ static void build_stdlib_c_files(Cmd *cmd, size_t nprocs) {
         {"std/stb_truetype/stb_truetype.h", "STB_TRUETYPE_IMPLEMENTATION"},
         {"std/stb_image_resize/stb_image_resize2.h", "STB_IMAGE_RESIZE_IMPLEMENTATION"},
         {"std/stb_vorbis/stb_vorbis.c", NULL},
+        {"std/opengl/renderer/utf8proc/utf8proc.c", NULL},
     };
 
     for (size_t i = 0; i < len(sources); i++) {

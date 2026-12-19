@@ -1,0 +1,134 @@
+Buffer :: struct {}
+Blob   :: struct {}
+Face   :: struct {}
+Font   :: struct {}
+
+Bool      :: int
+Position  :: int32_t
+Codepoint :: rune
+
+Memory_Mode :: enum uint {
+    DUPLICATE
+    READONLY
+    WRITABLE
+    READONLY_MAY_MAKE_WRITABLE
+}
+
+Direction :: enum uint {
+  INVALID = 0
+  LTR     = 4
+  RTL
+  TTB
+  BTT
+}
+
+Feature :: struct {
+    tag:   uint32_t
+    value: uint32_t
+    start: uint
+    end:   uint
+}
+
+Font_Extents :: struct {
+    ascender:  Position
+    descender: Position
+    line_gap:  Position
+    reserved9: Position
+    reserved8: Position
+    reserved7: Position
+    reserved6: Position
+    reserved5: Position
+    reserved4: Position
+    reserved3: Position
+    reserved2: Position
+    reserved1: Position
+}
+
+Glyph_Info :: struct  {
+    codepoint: Codepoint
+    mask:      uint32_t
+    cluster:   uint32_t
+    var1:      Var_Int
+    var2:      Var_Int
+}
+
+Var_Int :: union 'C' {
+    as_u32: uint32_t
+    as_i32: int32_t
+    as_u16: [2]uint16_t
+    as_i16: [2]int16_t
+    as_u8:  [4]uint8_t
+    as_i8:  [4]int8_t
+}
+
+Glyph_Position :: struct {
+    x_advance: Position
+    y_advance: Position
+    x_offset:  Position
+    y_offset:  Position
+    var:       Var_Int
+}
+
+Destroy_Func :: (user_data: rawptr)
+
+extern {
+    #link "hb_buffer_create"
+    buffer_create :: () -> &Buffer
+
+    #link "hb_buffer_destroy"
+    destroy :: (this: &Buffer)
+
+    #link "hb_buffer_clear_contents"
+    clear_contents :: (this: &Buffer)
+
+    #link "hb_buffer_add_utf8"
+    add_utf8 :: (this: &Buffer, text: &char, text_length: int, item_offset: uint, item_length: int)
+
+    #link "hb_buffer_set_direction"
+    set_direction :: (this: &Buffer, direction: Direction)
+
+    #link "hb_buffer_guess_segment_properties"
+    guess_segment_properties :: (this: &Buffer)
+
+    #link "hb_buffer_get_glyph_infos"
+    get_glyph_infos :: (this: &Buffer, length: &uint) -> &Glyph_Info
+
+    #link "hb_buffer_get_glyph_positions"
+    get_glyph_positions :: (this: &Buffer, length: &uint) -> &Glyph_Position
+
+    #link "hb_blob_create"
+    blob_create :: (data: &char, length: uint, mode: Memory_Mode, user_data: rawptr, destroy: Destroy_Func) -> &Blob
+
+    #link "hb_blob_destroy"
+    destroy :: (this: &Blob)
+
+    #link "hb_face_create"
+    face_create :: (this: &Blob, index: uint) -> &Face
+
+    #link "hb_face_destroy"
+    destroy :: (this: &Face)
+
+    #link "hb_font_create"
+    font_create :: (this: &Face) -> &Font
+
+    #link "hb_font_destroy"
+    destroy :: (this: &Font)
+
+    #link "hb_font_set_scale"
+    set_scale :: (this: &Font, x_scale: int, y_scale: int)
+
+    #link "hb_font_get_h_extents"
+    get_h_extents :: (this: &Font, extents: &Font_Extents) -> Bool
+
+    #link "hb_font_get_nominal_glyph"
+    get_nominal_glyph :: (this: &Font, unicode: Codepoint, glyph: &Codepoint) -> Bool
+
+    #link "hb_font_get_glyph_h_advance"
+    get_glyph_h_advance :: (this: &Font, glyph: Codepoint) -> Position
+
+    #link "hb_shape"
+    shape :: (font: &Font, buffer: &Buffer, features: &Feature, num_features: uint)
+}
+
+#import  "C"
+#library "harfbuzz"

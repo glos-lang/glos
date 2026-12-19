@@ -284,38 +284,43 @@ extern {
 }
 
 Load_Flags :: enum Int32 {
-    DEFAULT = 0
-    NO_SCALE = 1
-    NO_HINTING = 2
-    RENDER = 4
-    NO_BITMAP = 8
-    VERTICAL_LAYOUT = 16
-    FORCE_AUTOHINT = 32
-    CROP_BITMAP = 64
-    PEDANTIC = 128
+    DEFAULT                     = 0
+    NO_SCALE                    = 1
+    NO_HINTING                  = 2
+    RENDER                      = 4
+    NO_BITMAP                   = 8
+    VERTICAL_LAYOUT             = 16
+    FORCE_AUTOHINT              = 32
+    CROP_BITMAP                 = 64
+    PEDANTIC                    = 128
     IGNORE_GLOBAL_ADVANCE_WIDTH = 512
-    NO_RECURSE = 1024
-    IGNORE_TRANSFORM = 2048
-    MONOCHROME = 4096
-    LINEAR_DESIGN = 8192
-    SBITS_ONLY = 16384
-    NO_AUTOHINT = 32768
-    COLOR = 1048576
-    COMPUTE_METRICS = 2097152
-    BITMAP_METRICS_ONLY = 4194304
-    NO_SVG = 16777216
-    ADVANCE_ONLY = 256
-    SVG_ONLY = 8388608
+    NO_RECURSE                  = 1024
+    IGNORE_TRANSFORM            = 2048
+    MONOCHROME                  = 4096
+    LINEAR_DESIGN               = 8192
+    SBITS_ONLY                  = 16384
+    NO_AUTOHINT                 = 32768
+    COLOR                       = 1048576
+    COMPUTE_METRICS             = 2097152
+    BITMAP_METRICS_ONLY         = 4194304
+    NO_SVG                      = 16777216
+    ADVANCE_ONLY                = 256
+    SVG_ONLY                    = 8388608
+    TARGET_NORMAL               = 0
+    TARGET_LIGHT                = 65536
+    TARGET_MONO                 = 131072
+    TARGET_LCD                  = 196608
+    TARGET_LCD_V                = 262144
 }
 
 Render_Mode :: enum uint {
     NORMAL = 0
-    LIGHT = 1
-    MONO = 2
-    LCD = 3
-    LCD_V = 4
-    SDF = 5
-    MAX = 6
+    LIGHT  = 1
+    MONO   = 2
+    LCD    = 3
+    LCD_V  = 4
+    SDF    = 5
+    MAX    = 6
 }
 
 extern {

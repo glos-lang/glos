@@ -30,12 +30,21 @@ main :: () {
     }
     defer glfw.DestroyWindow(window)
 
+    // Have as much FPS as possible
+    glfw.SwapInterval(0)
+
     // Load the fonts
     roboto := glr.load_font_from_file("Roboto-Bold.ttf")!
     defer roboto.free()
 
     emoji := glr.load_font_from_file("NotoColorEmoji.ttf")!
     defer emoji.free()
+
+    jetbrainsmono := glr.load_font_from_file("JetBrainsMonoNerdFont-Regular.ttf")!
+    defer jetbrainsmono.free()
+
+    // You can add font fallbacks
+    jetbrainsmono.add_fallback(emoji)
 
     // Load the images
     cat := glr.load_texture_from_file("cat.png")!
@@ -44,16 +53,24 @@ main :: () {
     t3l_av1v_impressed := glr.load_texture_from_file("t3v_av1v_impressed.jpg")!
     defer t3l_av1v_impressed.free()
 
+    last_time := glfw.GetTime()
     for !glfw.WindowShouldClose(window) {
-        for _, it := range glfw.events {
+        time       := glfw.GetTime()
+        delta_time := time - last_time
+        last_time   = time
+        fps        := if delta_time > 0.0 then 1.0 / delta_time else 0.0
+        time       := f32(time)
+
+        checkpoint := temporary_allocator.alloc(0)!
+        defer temporary_allocator.rewind(checkpoint)
+
+        for _, it := range glfw.immediate_events {
             // The immediate events API is much more convenient compared to the callback model of GLFW.
             if it == glfw.Event_Window_Size {
                 width  = it.width
                 height = it.height
             }
         }
-
-        time := f32(time.get_monotonic()!.to_f64())
 
         glr.begin(width, height)
         glr.clear_background({0.05, 0.02, 0.0, 1.0})
@@ -81,8 +98,16 @@ main :: () {
             size := glr.prepare_text(roboto, "Hello, world!", 50)
             glr.draw_prepared_text({(w - size.x) / 2, (h - size.y) / 2}, {1, 1, 1, 1})
 
+            size := glr.prepare_text(emoji, "✊🍆💦🥰", 50)
+            glr.draw_prepared_text({w - size.x - 10, 10}, {1, 1, 1, 1})
+
             // There is also a convenience wrapper function...
-            glr.draw_text(emoji, "✊🍆💦🥰", {10, 10}, 50 + (1 + (4 * time).sin()) * 10, {1, 1, 1, 1})
+            str := strings.print("FPS: \{fps}", allocator = temporary_allocator)!
+            glr.draw_text(roboto, str, {10, 10}, 40, {1, 1, 1, 1})
+
+            // Ligatures and grapheme clusters are supported
+            str := "Ligatures & Graphemes: |> -> => 🧑🏻‍❤️‍💋‍🧑🏿"
+            glr.draw_text(jetbrainsmono, str, {10, 80}, 30, {1, 1, 0, 1})
         }
 
         // Image
@@ -154,9 +179,8 @@ main :: () {
     }
 }
 
-os   :: #import "os"
-gl   :: #import "opengl"
-glr  :: #import "opengl/renderer"
-glfw :: #import "glfw"
-math :: #import "math"
-time :: #import "time"
+os      :: #import "os"
+glr     :: #import "opengl/renderer"
+glfw    :: #import "glfw"
+math    :: #import "math"
+strings :: #import "strings"

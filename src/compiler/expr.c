@@ -1491,7 +1491,9 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
         LLVMPositionBuilderAtEnd(c->llvm_builder, merge_block);
         LLVMValueRef      phi_values[] = {lhs, rhs};
         LLVMBasicBlockRef phi_blocks[] = {lhs_block, rhs_block};
-        return llvm_build_phi(c, n->type.llvm, phi_values, phi_blocks, len(phi_blocks));
+        LLVMValueRef      phi = LLVMBuildPhi(c->llvm_builder, n->type.llvm, "");
+        LLVMAddIncoming(phi, phi_values, phi_blocks, len(phi_values));
+        return phi;
     }
 
     case TOKEN_LAND: {
@@ -1516,7 +1518,9 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
         LLVMPositionBuilderAtEnd(c->llvm_builder, merge_block);
         LLVMValueRef      phi_values[] = {lhs, rhs};
         LLVMBasicBlockRef phi_blocks[] = {lhs_block, rhs_block};
-        return llvm_build_phi(c, n->type.llvm, phi_values, phi_blocks, len(phi_blocks));
+        LLVMValueRef      phi = LLVMBuildPhi(c->llvm_builder, n->type.llvm, "");
+        LLVMAddIncoming(phi, phi_values, phi_blocks, len(phi_values));
+        return phi;
     }
 
     case TOKEN_MAP: {
