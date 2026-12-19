@@ -5037,3 +5037,13 @@ WaitEvents :: inline () {
 
 #import  "C"
 #library "glfw"
+
+#if #platform == .WINDOWS {
+    #library {
+        "gdi32"
+        "user32"
+        "shell32"
+    }
+
+    #linkopt "/nodefaultlib:libcmt"
+}

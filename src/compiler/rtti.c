@@ -358,6 +358,7 @@ static LLVMValueRef compile_type_info_finalize(Compiler *c, Type_Info_Compiler *
         tic->type_info->format              //
             ? compile_fn(c, tic->type_info->format)
             : LLVMConstNull(LLVMPointerTypeInContext(c->llvm_context, 0));
+    tic->type_info = ht_get(&c->type_info_cache, *tic->type);
 
     LLVMValueRef real = compile_const_value_into_memory(
         c, LLVMConstStructInContext(c->llvm_context, tic->ti_fields, tic->ti_fields_iota, false));

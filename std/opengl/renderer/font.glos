@@ -13,7 +13,7 @@ Font :: struct {
 }
 
 load_font_from_file :: inline (path: string, allocator := default_allocator) -> &Font, error {
-    return load_font_from_memory(os.read_file(path, allocator = allocator)?, allocator = allocator, bytes_owned = true)
+    return load_font_from_memory(os.read_file(path, flags = .BINARY, allocator = allocator)?, allocator = allocator, bytes_owned = true)
 }
 
 load_font_from_memory :: (bytes: []u8, allocator := default_allocator, bytes_owned := false) -> &Font, error {

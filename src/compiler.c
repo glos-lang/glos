@@ -428,7 +428,7 @@ void compiler_build(Compiler *c, const char *output_path) {
         cmd_push(c->cmd, arena_sprintf(&temp_arena, "/out:%s", output_path));
         cmd_push(c->cmd, object_path);
 
-        cmd_push(c->cmd, "/debug", "/defaultlib:libcmt");
+        cmd_push(c->cmd, "/debug", "/defaultlib:libcmt", "/ignore:4099");
         cmd_push_many(c->cmd, c->link_flags->data, c->link_flags->count);
 #endif // PLATFORM_X86_64_WINDOWS
 

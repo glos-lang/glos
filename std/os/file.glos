@@ -205,8 +205,8 @@ getchar :: (this: File) -> u8, error {
     return u8(ch), null
 }
 
-read_file :: (path: string, allocator := default_allocator) -> []u8, error {
-    f := open_file(path)?
+read_file :: (path: string, flags := Open_Flag.RDONLY | Open_Flag.TEXT, allocator := default_allocator) -> []u8, error {
+    f := open_file(path, flags = flags)?
     defer f.close()
 
     offset := f.seek(0, .END)?
