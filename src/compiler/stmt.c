@@ -162,8 +162,10 @@ void compile_stmt_define(Compiler *c, Node_Define *define) {
 
         Node_Atom *lhs = NULL;
         while ((lhs = (Node_Atom *) node_iter((Node *) lhs, define->name))) {
-            assert(!lhs->definition_spec->llvm); // These are local variables, so compiled in an ordered fashion
-            compile_var_def(c, lhs);
+            if (!lhs->definition_spec->llvm) {
+                compile_var_def(c, lhs);
+            }
+
             if (define->expr) {
                 vars[lhs->definition_spec->group_index] = lhs->definition_spec->llvm;
             }

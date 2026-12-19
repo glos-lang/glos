@@ -69,6 +69,13 @@ Glyph_Position :: struct {
     var:       Var_Int
 }
 
+Glyph_Extents :: struct {
+  x_bearing: Position
+  y_bearing: Position
+  width:     Position
+  height:    Position
+}
+
 Destroy_Func :: (user_data: rawptr)
 
 extern {
@@ -125,6 +132,9 @@ extern {
 
     #link "hb_font_get_glyph_h_advance"
     get_glyph_h_advance :: (this: &Font, glyph: Codepoint) -> Position
+
+    #link "hb_font_get_glyph_extents"
+    get_glyph_extents :: (this: &Font, glyph: Codepoint, extents: &Glyph_Extents) -> Bool
 
     #link "hb_shape"
     shape :: (font: &Font, buffer: &Buffer, features: &Feature, num_features: uint)

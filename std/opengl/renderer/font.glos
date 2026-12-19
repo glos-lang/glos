@@ -17,34 +17,35 @@ load_font_from_file :: inline (path: string, allocator := default_allocator) -> 
 }
 
 load_font_from_memory :: (bytes: []u8, allocator := default_allocator, bytes_owned := false) -> &Font, error {
-    if !r.text_initialized {
-        ft.to_error(ft.Init_FreeType(&r.text_ft_library))!
-        r.text_hb_buffer = hb.buffer_create()
+    if !r_text_initialized {
+        ft.to_error(ft.Init_FreeType(&r_text_ft_library))!
+        r_text_hb_buffer = hb.buffer_create()
 
-        gl.GenTextures(1, &r.text_atlas.id)
+        gl.GenTextures(1, &r_text_atlas.id)
         gl.ActiveTexture(gl.TEXTURE0)
-        gl.BindTexture(gl.TEXTURE_2D, r.text_atlas.id)
+        gl.BindTexture(gl.TEXTURE_2D, r_text_atlas.id)
         gl.PixelStorei(gl.UNPACK_ALIGNMENT, 1)
         gl.TexImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, FONT_ATLAS_SIZE, FONT_ATLAS_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
         gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
         gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
         gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
         gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-        r.text_atlas.w = FONT_ATLAS_SIZE
-        r.text_atlas.h = FONT_ATLAS_SIZE
+        gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, FONT_COLOR_MIP_LEVELS)
+        r_text_atlas.w = FONT_ATLAS_SIZE
+        r_text_atlas.h = FONT_ATLAS_SIZE
 
         C.atexit(() {
-            ft.Done_FreeType(r.text_ft_library)
-            r.text_hb_buffer.destroy()
-            r.text_cache.free()
-            r.text_vertices.free()
+            ft.Done_FreeType(r_text_ft_library)
+            r_text_hb_buffer.destroy()
+            r_text_cache.free()
+            r_text_vertices.free()
         })
 
-        r.text_initialized = true
+        r_text_initialized = true
     }
 
     face: ft.Face
-    ft.to_error(ft.New_Memory_Face(r.text_ft_library, bytes.data, ft.Long(bytes.count), 0, &face))?
+    ft.to_error(ft.New_Memory_Face(r_text_ft_library, bytes.data, ft.Long(bytes.count), 0, &face))?
 
     fixed_ppem: f32
     if !bool(face.face_flags & .SCALABLE) {
@@ -107,20 +108,20 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
     if font == null {
         return {}
     }
-    r.text_vertices.count = 0
 
     extents, ok := layout(font, s, size, true)
     if !ok {
-        r.text_cache.clear()
-        r.text_atlas_x = 0
-        r.text_atlas_y = 0
-        r.text_atlas_h = 0
+        r_text_cache.clear()
+        r_text_atlas_x = 0
+        r_text_atlas_y = 0
+        r_text_atlas_h = 0
         extents, _     = layout(font, s, size, false)
     }
 
     return extents
 
     layout :: (font: &Font, s: string, size: f32, abort_on_full: bool) -> Vector2, bool {
+        r_text_vertices.count = 0
         for it := font; it != null; it = it.fallback {
             it.hb_font.set_scale(s32(size * 64), s32(size * 64))
         }
@@ -140,6 +141,19 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
         line_h := asc + desc + gap
         tab_w  := size * 2.0
 
+        top_trim: f32
+        ink_top:  f32
+        for _, c := range ([?]rune{'H', 'E', 'b', 'd', 'f', 'h', 'k', 'l'}) {
+            gid: hb.Codepoint
+            ext: hb.Glyph_Extents
+            if bool(font.hb_font.get_nominal_glyph(c, &gid)) && bool(font.hb_font.get_glyph_extents(gid, &ext)) {
+                ink_top = max(ink_top, f32(ext.y_bearing) / 64.0)
+            }
+        }
+        if ink_top > 0 {
+            top_trim = max(asc - ink_top, 0)
+        }
+
         space_gid: hb.Codepoint
         if bool(font.hb_font.get_nominal_glyph(' ', &space_gid)) {
             w := 4.0 * f32(font.hb_font.get_glyph_h_advance(space_gid)) / 64.0
@@ -154,7 +168,7 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
         pen_x, max_w: f32
 
         n        := s.count
-        baseline := asc
+        baseline := asc - top_trim
 
         run: Run
 
@@ -228,7 +242,7 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
         }
 
         max_w = max(max_w, pen_x)
-        return {max_w, f32(line + 1) * line_h}, true
+        return {max_w, f32(line + 1) * line_h - top_trim}, true
 
         decode_cp :: (s: string) -> rune, s64 {
             cp: rune
@@ -300,18 +314,18 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
                 return true
             }
 
-            r.text_hb_buffer.clear_contents()
-            r.text_hb_buffer.add_utf8(&C.char(s.data), C.int(s.count), C.uint(start), C.int(len))
-            r.text_hb_buffer.set_direction(if dir < 0 then .RTL else .LTR)
-            r.text_hb_buffer.guess_segment_properties()
-            hb.shape(font.hb_font, r.text_hb_buffer, null, 0)
+            r_text_hb_buffer.clear_contents()
+            r_text_hb_buffer.add_utf8(&C.char(s.data), C.int(s.count), C.uint(start), C.int(len))
+            r_text_hb_buffer.set_direction(if dir < 0 then .RTL else .LTR)
+            r_text_hb_buffer.guess_segment_properties()
+            hb.shape(font.hb_font, r_text_hb_buffer, null, 0)
 
             n: C.unsigned
-            info := r.text_hb_buffer.get_glyph_infos(&n)
-            pos  := r.text_hb_buffer.get_glyph_positions(&n)
+            info := r_text_hb_buffer.get_glyph_infos(&n)
+            pos  := r_text_hb_buffer.get_glyph_positions(&n)
 
             for i := range s64(n) {
-                g, has := get_glyph(font, mem.offset(info, i).codepoint, size)
+                g, has := get_glyph(font, u32(mem.offset(info, i).codepoint), size)
                 if !has {
                     if abort_on_full {
                         return false
@@ -324,15 +338,16 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
                     gx := *pen_x + f32(mem.offset(pos, i).x_offset) / 64.0
                     gy := baseline - f32(mem.offset(pos, i).y_offset) / 64.0
 
-                    x0 := (gx + g.left).round()
-                    y0 := (gy - g.top).round()
-                    x1 := (x0 + g.w).round()
-                    y1 := (y0 + g.h).round()
+                    scale := if g.ppem > 0 then size / g.ppem else 1
+                    x0    := (gx + g.left * scale).round()
+                    y0    := (gy - g.top * scale).round()
+                    x1    := (x0 + g.w * scale).round()
+                    y1    := (y0 + g.h * scale).round()
 
                     c: Vector4
                     if g.color then c = 1
 
-                    r.text_vertices.push(
+                    r_text_vertices.push(
                         {{x0, y0}, c, {g.u0, g.v0}}, {{x1, y0}, c, {g.u1, g.v0}}, {{x1, y1}, c, {g.u1, g.v1}},
                         {{x0, y0}, c, {g.u0, g.v0}}, {{x1, y1}, c, {g.u1, g.v1}}, {{x0, y1}, c, {g.u0, g.v1}},
                     )
@@ -343,8 +358,9 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
             return true
         }
 
-        get_glyph :: (font: &Font, cp: rune, size: f32) -> Text_Glyph, bool {
-            g := r.text_cache.get({font, cp, u32(size)})
+        get_glyph :: (font: &Font, gid: u32, size: f32) -> Text_Glyph, bool {
+            key_size := if font.fixed_ppem > 0 then 0 else u32(size)
+            g        := r_text_cache.get({font, gid, key_size})
             if g != null {
                 return *g, true
             }
@@ -355,9 +371,8 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
 
             rgba:   []Pixel
             bw, bh: s64
-            scale:  f32 = 1
             if font.fixed_ppem > 0 {
-                scale = size / font.fixed_ppem
+                g.ppem = font.fixed_ppem
             } else {
                 if font.cur_size != u32(size) {
                     ft.Set_Pixel_Sizes(font.face, 0, ft.UInt(size))
@@ -365,7 +380,7 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
                 }
             }
 
-            if ft.Load_Glyph(font.face, u32(cp), .TARGET_LIGHT | .COLOR) == 0 && ft.Render_Glyph(font.face.glyph, .NORMAL) == 0 {
+            if ft.Load_Glyph(font.face, gid, .TARGET_LIGHT | .COLOR) == 0 && ft.Render_Glyph(font.face.glyph, .NORMAL) == 0 {
                 slot := font.face.glyph
                 bm   := &slot.bitmap
                 bw    = s64(bm.width)
@@ -391,15 +406,20 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
                     }
 
                     g.color = is_bgra
-                    g.left  = f32(slot.bitmap_left) * scale
-                    g.top   = f32(slot.bitmap_top) * scale
+                    g.left  = f32(slot.bitmap_left)
+                    g.top   = f32(slot.bitmap_top)
                 }
             }
 
             if rgba.data != null {
-                cw := bw + 2
-                ch := bh + 2
-                ax, ay, ok := atlas_alloc(cw, ch)
+                pad := if g.color then FONT_COLOR_ALIGN else FONT_MASK_PAD
+                cw  := bw + 2 * pad
+                ch  := bh + 2 * pad
+                if g.color {
+                    cw = align(cw, FONT_COLOR_ALIGN)
+                    ch = align(ch, FONT_COLOR_ALIGN)
+                }
+                ax, ay, ok := atlas_alloc(cw, ch, g.color)
                 if !ok {
                     return g, false
                 }
@@ -407,7 +427,7 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
                 cell := mem.new_array(Pixel, cw * ch, allocator = temporary_allocator)!
                 for y := range bh {
                     mem.copy(
-                        &cell[(y + 1) * cw + 1],
+                        &cell[(y + pad) * cw + pad],
                         &rgba[y * bw],
                         bw,
                         overlaps = false
@@ -415,42 +435,48 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
                 }
 
                 gl.ActiveTexture(gl.TEXTURE0)
-                gl.BindTexture(gl.TEXTURE_2D, r.text_atlas.id)
+                gl.BindTexture(gl.TEXTURE_2D, r_text_atlas.id)
                 gl.TexSubImage2D(gl.TEXTURE_2D, 0, s32(ax), s32(ay), s32(cw), s32(ch), gl.RGBA, gl.UNSIGNED_BYTE, rawptr(cell.data))
                 gl.BindTexture(gl.TEXTURE_2D, 0)
-                g.w  = f32(bw) * scale
-                g.h  = f32(bh) * scale
-                g.u0 = f32(ax + 1)      / f32(FONT_ATLAS_SIZE)
-                g.v0 = f32(ay + 1)      / f32(FONT_ATLAS_SIZE)
-                g.u1 = f32(ax + 1 + bw) / f32(FONT_ATLAS_SIZE)
-                g.v1 = f32(ay + 1 + bh) / f32(FONT_ATLAS_SIZE)
+                g.w  = f32(bw)
+                g.h  = f32(bh)
+                g.u0 = f32(ax + pad)      / f32(FONT_ATLAS_SIZE)
+                g.v0 = f32(ay + pad)      / f32(FONT_ATLAS_SIZE)
+                g.u1 = f32(ax + pad + bw) / f32(FONT_ATLAS_SIZE)
+                g.v1 = f32(ay + pad + bh) / f32(FONT_ATLAS_SIZE)
             }
 
-            r.text_cache[{font, cp, u32(size)}] = g
+            r_text_cache[{font, gid, key_size}] = g
             return g, true
         }
 
-        atlas_alloc :: (w: s64, h: s64) -> s64, s64, bool {
+        atlas_alloc :: (w: s64, h: s64, color: bool) -> s64, s64, bool {
             if w > FONT_ATLAS_SIZE || h > FONT_ATLAS_SIZE {
                 return 0, 0, false
             }
 
-            if r.text_atlas_x + w > FONT_ATLAS_SIZE {
-                r.text_atlas_y += r.text_atlas_h
-                r.text_atlas_x  = 0
-                r.text_atlas_h  = 0
+            x := if color then align(r_text_atlas_x, FONT_COLOR_ALIGN) else r_text_atlas_x
+            if x + w > FONT_ATLAS_SIZE {
+                r_text_atlas_y += r_text_atlas_h
+                r_text_atlas_x  = 0
+                r_text_atlas_h  = 0
+                x               = 0
             }
 
-            if r.text_atlas_y + h > FONT_ATLAS_SIZE {
+            if r_text_atlas_y + h > FONT_ATLAS_SIZE {
                 return 0, 0, false
             }
 
-            ox                  := r.text_atlas_x
-            oy                  := r.text_atlas_y
-            r.text_atlas_x      += w
-            r.text_atlas_h       = max(r.text_atlas_h, h)
-            r.text_atlas_changed = true
+            ox                  := x
+            oy                  := r_text_atlas_y
+            r_text_atlas_x       = x + w
+            r_text_atlas_h       = max(r_text_atlas_h, align(h, FONT_COLOR_ALIGN))
+            r_text_atlas_changed = true
             return ox, oy, true
+        }
+
+        align :: inline (v: s64, a: s64) -> s64 {
+            return (v + a - 1) / a * a
         }
 
         Run :: struct {
@@ -463,17 +489,17 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
 }
 
 draw_prepared_text :: (pos: Vector3, color: Vector4) {
-    if r.text_atlas_changed {
-        gl.BindTexture(gl.TEXTURE_2D, r.text_atlas.id)
+    if r_text_atlas_changed {
+        gl.BindTexture(gl.TEXTURE_2D, r_text_atlas.id)
         gl.GenerateMipmap(gl.TEXTURE_2D)
         gl.BindTexture(gl.TEXTURE_2D, 0)
-        r.text_atlas_changed = false
+        r_text_atlas_changed = false
     }
 
-    use_texture_shader(r.text_atlas)
+    use_texture_shader(r_text_atlas)
     gl.BlendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
 
-    for _, it := range r.text_vertices {
+    for _, it := range r_text_vertices {
         if it.color.x == 0 {
             it.color = color
         }
@@ -489,11 +515,31 @@ draw_text :: inline (font: &Font, text: string, p: Vector3, size: f32, color: Ve
 }
 
 #private...
-FONT_ATLAS_SIZE :: 4096
+FONT_ATLAS_SIZE       :: 4096
+FONT_COLOR_MIP_LEVELS :: 4
+FONT_COLOR_ALIGN      :: 1 << FONT_COLOR_MIP_LEVELS
+FONT_MASK_PAD         :: 2
+
+r_text_ft_library: ft.Library
+r_text_hb_buffer:  &hb.Buffer
+
+r_text_atlas:          Texture
+r_text_atlas_x:        s64
+r_text_atlas_y:        s64
+r_text_atlas_h:        s64
+r_text_atlas_changed:  bool
+
+r_text_cache:    map[struct {font: &Font; gid: u32; size: u32}]Text_Glyph
+r_text_vertices: [..]Vertex
+
+r_text_initialized: bool
+
+Pixel :: [4]u8
 
 Text_Glyph :: struct {
     w, h:           f32
     left, top:      f32
     u0, v0, u1, v1: f32
+    ppem:           f32
     color:          bool
 }

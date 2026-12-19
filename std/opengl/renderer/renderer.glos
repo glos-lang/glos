@@ -5,70 +5,70 @@ Vertex :: struct {
 }
 
 begin :: (width: s32, height: s32) {
-    if r.vertices.data == null {
-        r.vertices = vb
+    if r_vertices.data == null {
+        r_vertices = vb
 
-        gl.GenBuffers(1, &r.vbo)
-        gl.BindBuffer(gl.ARRAY_BUFFER, r.vbo)
-        gl.BufferData(gl.ARRAY_BUFFER, MAX_VERTICES * sizeof(r.vertices[0]), null, gl.DYNAMIC_DRAW)
+        gl.GenBuffers(1, &r_vbo)
+        gl.BindBuffer(gl.ARRAY_BUFFER, r_vbo)
+        gl.BufferData(gl.ARRAY_BUFFER, MAX_VERTICES * sizeof(r_vertices[0]), null, gl.DYNAMIC_DRAW)
 
-        r.vao = gl.create_vao(Vertex)
+        r_vao = gl.create_vao(Vertex)
         gl.BindBuffer(gl.ARRAY_BUFFER, 0)
 
-        r.color_shader, _  = gl.load_shader_from_sources(string(#embed "color.vert"), string(#embed "color.frag"))
-        r.color_projection = gl.GetUniformLocation(r.color_shader, "projection")
+        r_color_shader, _  = gl.load_shader_from_sources(string(#embed "color.vert"), string(#embed "color.frag"))
+        r_color_projection = gl.GetUniformLocation(r_color_shader, "projection")
 
-        r.texture_shader, _  = gl.load_shader_from_sources(string(#embed "texture.vert"), string(#embed "texture.frag"))
-        r.texture_sampler    = gl.GetUniformLocation(r.texture_shader, "sampler")
-        r.texture_projection = gl.GetUniformLocation(r.texture_shader, "projection")
+        r_texture_shader, _  = gl.load_shader_from_sources(string(#embed "texture.vert"), string(#embed "texture.frag"))
+        r_texture_sampler    = gl.GetUniformLocation(r_texture_shader, "sampler")
+        r_texture_projection = gl.GetUniformLocation(r_texture_shader, "projection")
     }
 
-    r.width  = width
-    r.height = height
+    r_width  = width
+    r_height = height
     gl.Viewport(0, 0, width, height)
 
-    r.vertices.count = 0
+    r_vertices.count = 0
 }
 
 end :: (location := #caller_location) {
-    if r.vertices.count == 0 {
+    if r_vertices.count == 0 {
         return
     }
 
-    if r.shader == 0 {
+    if r_shader == 0 {
         panic("A shader must be used", location = location)
     }
 
     ortho := [16]f32 {
-         2.0 / f32(r.width),  0.0,                  0.0, 0.0,
-         0.0,                -2.0 / f32(r.height),  0.0, 0.0,
+         2.0 / f32(r_width),  0.0,                  0.0, 0.0,
+         0.0,                -2.0 / f32(r_height),  0.0, 0.0,
          0.0,                 0.0,                 -1.0, 0.0,
         -1.0,                 1.0,                  0.0, 1.0
     }
 
-    gl.BindBuffer(gl.ARRAY_BUFFER, r.vbo)
-    gl.BufferSubData(gl.ARRAY_BUFFER, 0, r.vertices.count * sizeof(r.vertices[0]), rawptr(r.vertices.data))
-    gl.BindVertexArray(r.vao)
-    gl.UseProgram(r.shader)
-    gl.UniformMatrix4fv(r.projection, 1, false, ortho.data)
-    gl.DrawArrays(gl.TRIANGLES, 0, s32(r.vertices.count))
+    gl.BindBuffer(gl.ARRAY_BUFFER, r_vbo)
+    gl.BufferSubData(gl.ARRAY_BUFFER, 0, r_vertices.count * sizeof(r_vertices[0]), rawptr(r_vertices.data))
+    gl.BindVertexArray(r_vao)
+    gl.UseProgram(r_shader)
+    gl.UniformMatrix4fv(r_projection, 1, false, ortho.data)
+    gl.DrawArrays(gl.TRIANGLES, 0, s32(r_vertices.count))
 
-    r.vertices.count = 0
+    r_vertices.count = 0
 }
 
 use_color_shader :: inline () {
-    if r.shader != r.color_shader then end()
-    r.shader     = r.color_shader
-    r.projection = r.color_projection
+    if r_shader != r_color_shader then end()
+    r_shader     = r_color_shader
+    r_projection = r_color_projection
 }
 
 use_texture_shader :: inline (texture: Texture) {
-    if r.shader != r.texture_shader || r.texture.id != texture.id then end()
-    r.shader     = r.texture_shader
-    r.texture    = texture
-    r.projection = r.texture_projection
+    if r_shader != r_texture_shader || r_texture.id != texture.id then end()
+    r_shader     = r_texture_shader
+    r_texture    = texture
+    r_projection = r_texture_projection
 
-    gl.Uniform1i(r.texture_sampler, 0)
+    gl.Uniform1i(r_texture_sampler, 0)
     gl.ActiveTexture(gl.TEXTURE0)
     gl.BindTexture(gl.TEXTURE_2D, u32(texture.id))
     gl.BlendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
@@ -80,12 +80,12 @@ clear_background :: inline (color: Vector4) {
 }
 
 push_vertex :: inline (vs: ...Vertex) {
-    if r.vertices.count + vs.count > MAX_VERTICES {
+    if r_vertices.count + vs.count > MAX_VERTICES {
         end()
     }
 
-    mem.copy(mem.offset(r.vertices.data, r.vertices.count), vs.data, vs.count)
-    r.vertices.count += vs.count
+    mem.copy(mem.offset(r_vertices.data, r_vertices.count), vs.data, vs.count)
+    r_vertices.count += vs.count
 }
 
 draw_triangle :: inline (
@@ -120,47 +120,29 @@ draw_quad :: inline (
 
 MAX_VERTICES :: 16 * 1024
 
-Renderer :: struct {
-    width:  s32
-    height: s32
+r_width:  s32
+r_height: s32
 
-    vao:      u32
-    vbo:      u32
-    vertices: []Vertex
+r_vao:      u32
+r_vbo:      u32
+r_vertices: []Vertex
 
-    shader:     u32
-    texture:    Texture
-    projection: s32
+r_shader:     u32
+r_texture:    Texture
+r_projection: s32
 
-    color_shader:     u32
-    color_projection: s32
+r_color_shader:     u32
+r_color_projection: s32
 
-    texture_shader:     u32
-    texture_sampler:    s32
-    texture_projection: s32
+r_texture_shader:     u32
+r_texture_sampler:    s32
+r_texture_projection: s32
 
-    text_ft_library: ft.Library
-    text_hb_buffer:  &hb.Buffer
+vb: [MAX_VERTICES]Vertex
 
-    text_atlas:          Texture
-    text_atlas_x:        s64
-    text_atlas_y:        s64
-    text_atlas_h:        s64
-    text_atlas_changed:  bool
-
-    text_cache:    map[struct {font: &Font; r: rune; size: u32}]Text_Glyph
-    text_vertices: [..]Vertex
-
-    text_initialized: bool
-}
-
-Pixel   :: [4]u8
 Vector2 :: math.Vector2
 Vector3 :: math.Vector3
 Vector4 :: math.Vector4
-
-r:  Renderer
-vb: [MAX_VERTICES]Vertex
 
 gl   :: #import "opengl"
 os   :: #import "os"
