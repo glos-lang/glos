@@ -37,8 +37,8 @@ load_font_from_memory :: (bytes: []u8, allocator := default_allocator, bytes_own
         C.atexit(() {
             ft.Done_FreeType(r_text_ft_library)
             r_text_hb_buffer.destroy()
+            r_text.free()
             r_text_cache.free()
-            r_text_vertices.free()
         })
 
         r_text_initialized = true
@@ -104,49 +104,113 @@ free :: (this: &&Font) {
     }
 }
 
+// Immediate text API
 prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
-    if font == null {
+    r_text.set_font(font, size)
+    r_text.set_string(s)
+    return r_text.prepare()
+}
+
+draw_prepared_text :: inline (pos: Vector3, color: Vector4) {
+    r_text.draw(pos, &color)
+}
+
+draw_text :: inline (font: &Font, s: string, pos: Vector3, size: f32, color: Vector4) -> Vector2 {
+    extents := prepare_text(font, s, size)
+    draw_prepared_text(pos, color)
+    return extents
+}
+
+// Cached text API for performance.
+//
+// Do NOT modify 'str', 'font' or 'size' manually. Instead use the 'set_string()' and 'set_font()' methods.
+Text :: struct {
+    str:     string
+    font:    &Font
+    size:    f32
+    glyphs:  [..]Text_Prepared_Glyph
+    extents: Vector2
+    changed: bool
+}
+
+Text_Prepared_Glyph :: struct {
+    x0, y0:   f32
+    x1, y1:   f32
+    u0, v0:   f32
+    u1, v1:   f32
+    color:    Vector4
+    is_color: bool
+}
+
+free :: (this: &Text) {
+    this.glyphs.free()
+    mem.zero(this)
+}
+
+set_font :: inline (this: &Text, font: &Font, size: f32) {
+    if font != this.font || size != this.size {
+        this.font    = font
+        this.size    = size
+        this.changed = true
+    }
+}
+
+set_string :: inline (this: &Text, str: string) {
+    this.str     = str
+    this.changed = true
+}
+
+prepare :: (this: &Text) -> Vector2 {
+    if this.font == null {
         return {}
     }
 
-    extents, ok := layout(font, s, size, true)
+    if !this.changed {
+        return this.extents
+    }
+
+    extents, ok := layout(this, true)
     if !ok {
         r_text_cache.clear()
         r_text_atlas_x = 0
         r_text_atlas_y = 0
         r_text_atlas_h = 0
-        extents, _     = layout(font, s, size, false)
+        extents, _     = layout(this, false)
     }
 
+    this.extents = extents
+    this.changed = false
     return extents
 
-    layout :: (font: &Font, s: string, size: f32, abort_on_full: bool) -> Vector2, bool {
-        r_text_vertices.count = 0
-        for it := font; it != null; it = it.fallback {
-            it.hb_font.set_scale(s32(size * 64), s32(size * 64))
+    layout :: (text: &Text, abort_on_full: bool) -> Vector2, bool {
+        text.glyphs.count = 0
+        text.extents      = {}
+
+        for it := text.font; it != null; it = it.fallback {
+            it.hb_font.set_scale(s32(text.size * 64), s32(text.size * 64))
         }
 
         asc, desc, gap: f32
         ext: hb.Font_Extents
-        if bool(font.hb_font.get_h_extents(&ext)) && ext.ascender - ext.descender > 0 {
+        if bool(text.font.hb_font.get_h_extents(&ext)) && ext.ascender - ext.descender > 0 {
             asc  = (f32(ext.ascender) / 64.0).round()
             desc = (-f32(ext.descender) / 64.0).round()
             gap  = (f32(ext.line_gap) / 64.0).round()
         } else {
-            asc  = (size * 0.8).round()
-            desc = (size * 0.2).round()
+            asc  = (text.size * 0.8).round()
+            desc = (text.size * 0.2).round()
             gap  = 0
         }
 
         line_h := asc + desc + gap
-        tab_w  := size * 2.0
+        tab_w  := text.size * 2.0
 
         top_trim: f32
         ink_top:  f32
         for _, c := range ([?]rune{'H', 'E', 'b', 'd', 'f', 'h', 'k', 'l'}) {
             gid: hb.Codepoint
             ext: hb.Glyph_Extents
-            if bool(font.hb_font.get_nominal_glyph(c, &gid)) && bool(font.hb_font.get_glyph_extents(gid, &ext)) {
+            if bool(text.font.hb_font.get_nominal_glyph(c, &gid)) && bool(text.font.hb_font.get_glyph_extents(gid, &ext)) {
                 ink_top = max(ink_top, f32(ext.y_bearing) / 64.0)
             }
         }
@@ -155,8 +219,8 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
         }
 
         space_gid: hb.Codepoint
-        if bool(font.hb_font.get_nominal_glyph(' ', &space_gid)) {
-            w := 4.0 * f32(font.hb_font.get_glyph_h_advance(space_gid)) / 64.0
+        if bool(text.font.hb_font.get_nominal_glyph(' ', &space_gid)) {
+            w := 4.0 * f32(text.font.hb_font.get_glyph_h_advance(space_gid)) / 64.0
             if (w > 0) {
                 tab_w = w
             }
@@ -167,7 +231,7 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
         state:        rune
         pen_x, max_w: f32
 
-        n        := s.count
+        n        := text.str.count
         baseline := asc - top_trim
 
         run: Run
@@ -177,7 +241,7 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
             ncp    := 0
             cps: [32]rune
             for pos < n {
-                cp, len := decode_cp(s[pos..])
+                cp, len := decode_cp(text.str[pos..])
                 if ncp > 0 && (ncp == cps.count || utf8proc.grapheme_break_stateful(cps[ncp - 1], cp, &state)) {
                     break
                 }
@@ -187,7 +251,7 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
 
             c0 := cps[0]
             if c0 == '\n' || c0 == '\r' {
-                if !flush_run(s, &run, size, baseline, &pen_x, abort_on_full) {
+                if !flush_run(text, &run, baseline, &pen_x, abort_on_full) {
                     return {}, false
                 }
 
@@ -199,7 +263,7 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
             }
 
             if c0 == '\t' {
-                if !flush_run(s, &run, size, baseline, &pen_x, abort_on_full) {
+                if !flush_run(text, &run, baseline, &pen_x, abort_on_full) {
                     return {}, false
                 }
                 pen_x = ((pen_x / tab_w).floor() + 1.0) * tab_w
@@ -207,22 +271,22 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
             }
 
             if c0 < 0x20 || c0 == 0x7F {
-                if !flush_run(s, &run, size, baseline, &pen_x, abort_on_full) {
+                if !flush_run(text, &run, baseline, &pen_x, abort_on_full) {
                     return {}, false
                 }
                 continue
             }
 
-            cluster_font := choose_font(font, cps[..ncp])
+            cluster_font := choose_font(text.font, cps[..ncp])
             cluster_dir  := cluster_dir(cps[..ncp])
             if cluster_font == null {
-                cluster_font = font
+                cluster_font = text.font
             }
 
             font_changed := run.font != null && cluster_font != run.font
             dir_changed  := run.font != null && cluster_dir != 0 && run.dir != 0 && cluster_dir != run.dir
             if font_changed || dir_changed {
-                if !flush_run(s, &run, size, baseline, &pen_x, abort_on_full) {
+                if !flush_run(text, &run, baseline, &pen_x, abort_on_full) {
                     return {}, false
                 }
             }
@@ -237,7 +301,7 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
             run.end = pos
         }
 
-        if !flush_run(s, &run, size, baseline, &pen_x, abort_on_full) {
+        if !flush_run(text, &run, baseline, &pen_x, abort_on_full) {
             return {}, false
         }
 
@@ -298,24 +362,24 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
             return 0
         }
 
-        flush_run :: (s: string, run: &Run, size: f32, baseline: f32, pen_x: &f32, abort_on_full: bool) -> bool {
+        flush_run :: (text: &Text, run: &Run, baseline: f32, pen_x: &f32, abort_on_full: bool) -> bool {
             if run.font == null {
                 return true
             }
 
-            ok := emit_run(s, run.font, run.start, run.end - run.start, run.dir, size, baseline, pen_x, abort_on_full)
+            ok := emit_run(text, run.font, run.start, run.end - run.start, run.dir, baseline, pen_x, abort_on_full)
             run.font = null
             run.dir = 0
             return ok
         }
 
-        emit_run :: (s: string, font: &Font, start: s64, len: s64, dir: s32, size: f32, baseline: f32, pen_x: &f32, abort_on_full: bool) -> bool {
+        emit_run :: (text: &Text, font: &Font, start: s64, len: s64, dir: s32, baseline: f32, pen_x: &f32, abort_on_full: bool) -> bool {
             if len <= 0 {
                 return true
             }
 
             r_text_hb_buffer.clear_contents()
-            r_text_hb_buffer.add_utf8(&C.char(s.data), C.int(s.count), C.uint(start), C.int(len))
+            r_text_hb_buffer.add_utf8(&C.char(text.str.data), C.int(text.str.count), C.uint(start), C.int(len))
             r_text_hb_buffer.set_direction(if dir < 0 then .RTL else .LTR)
             r_text_hb_buffer.guess_segment_properties()
             hb.shape(font.hb_font, r_text_hb_buffer, null, 0)
@@ -325,7 +389,7 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
             pos  := r_text_hb_buffer.get_glyph_positions(&n)
 
             for i := range s64(n) {
-                g, has := get_glyph(font, u32(mem.offset(info, i).codepoint), size)
+                g, has := get_glyph(font, u32(mem.offset(info, i).codepoint), text.size)
                 if !has {
                     if abort_on_full {
                         return false
@@ -338,19 +402,12 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
                     gx := *pen_x + f32(mem.offset(pos, i).x_offset) / 64.0
                     gy := baseline - f32(mem.offset(pos, i).y_offset) / 64.0
 
-                    scale := if g.ppem > 0 then size / g.ppem else 1
+                    scale := if g.ppem > 0 then text.size / g.ppem else 1
                     x0    := (gx + g.left * scale).round()
                     y0    := (gy - g.top * scale).round()
                     x1    := (x0 + g.w * scale).round()
                     y1    := (y0 + g.h * scale).round()
-
-                    c: Vector4
-                    if g.color then c = 1
-
-                    r_text_vertices.push(
-                        {{x0, y0}, c, {g.u0, g.v0}}, {{x1, y0}, c, {g.u1, g.v0}}, {{x1, y1}, c, {g.u1, g.v1}},
-                        {{x0, y0}, c, {g.u0, g.v0}}, {{x1, y1}, c, {g.u1, g.v1}}, {{x0, y1}, c, {g.u0, g.v1}},
-                    )
+                    text.glyphs.push({x0 = x0, y0 = y0, x1 = x1, y1 = y1, u0 = g.u0, v0 = g.v0, u1 = g.u1, v1 = g.v1, is_color = g.color})
                 }
                 *pen_x += f32(mem.offset(pos, i).x_advance) / 64.0
             }
@@ -488,7 +545,8 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
     }
 }
 
-draw_prepared_text :: (pos: Vector3, color: Vector4) {
+draw :: (this: &Text, pos: Vector3, color: &Vector4 = null) -> Vector2 {
+    extents := this.prepare()
     if r_text_atlas_changed {
         gl.BindTexture(gl.TEXTURE_2D, r_text_atlas.id)
         gl.GenerateMipmap(gl.TEXTURE_2D)
@@ -498,20 +556,22 @@ draw_prepared_text :: (pos: Vector3, color: Vector4) {
 
     use_texture_shader(r_text_atlas)
     gl.BlendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-
-    for _, it := range r_text_vertices {
-        if it.color.x == 0 {
-            it.color = color
-        }
-        it.pos += pos
-        push_vertex(it)
+    for _, it := range this.glyphs {
+        draw_quad(
+            {pos.x + it.x0, pos.y + it.y0, pos.z},
+            {pos.x + it.x1, pos.y + it.y0, pos.z},
+            {pos.x + it.x1, pos.y + it.y1, pos.z},
+            {pos.x + it.x0, pos.y + it.y1, pos.z},
+            if color == null then it.color else if it.is_color then WHITE else *color,
+            uv0 = {it.u0, it.v0},
+            uv1 = {it.u1, it.v0},
+            uv2 = {it.u1, it.v1},
+            uv3 = {it.u0, it.v1},
+        )
     }
-}
+    return extents
 
-draw_text :: inline (font: &Font, text: string, p: Vector3, size: f32, color: Vector4) -> Vector2 {
-    size := prepare_text(font, text, size)
-    draw_prepared_text(p, color)
-    return size
+    WHITE :: math.Vector4 {1, 1, 1, 1}
 }
 
 #private...
@@ -529,8 +589,8 @@ r_text_atlas_y:        s64
 r_text_atlas_h:        s64
 r_text_atlas_changed:  bool
 
-r_text_cache:    map[struct {font: &Font; gid: u32; size: u32}]Text_Glyph
-r_text_vertices: [..]Vertex
+r_text:       Text
+r_text_cache: map[struct {font: &Font; gid: u32; size: u32}]Text_Glyph
 
 r_text_initialized: bool
 
