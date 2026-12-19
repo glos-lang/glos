@@ -5038,7 +5038,16 @@ WaitEvents :: inline () {
 #import  "C"
 #library "glfw"
 
-#if #platform == .WINDOWS {
+#if #platform {
+case .MACOS
+    #library {
+        "Cocoa.framework"
+        "OpenGL.framework"
+        "IOKit.framework"
+        "CoreVideo.framework"
+    }
+
+case .WINDOWS
     #library {
         "gdi32"
         "user32"
