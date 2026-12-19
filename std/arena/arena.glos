@@ -42,7 +42,7 @@ alloc :: (this: &Arena, size: s64, old := null, align := true, zeroed := true, l
     }
     this.head += size
 
-    if old != null && zeroed {
+    if old == null && zeroed {
         C.memset(this.last, 0, C.size_t(size))
     }
     return this.last, null

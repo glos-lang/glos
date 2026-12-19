@@ -445,8 +445,8 @@ prepare_text :: inline (font: &Font, s: string, size: f32) -> Vector2 {
                 return 0, 0, false
             }
 
-            ox           := r.text_atlas_x
-            oy           := r.text_atlas_y
+            ox                  := r.text_atlas_x
+            oy                  := r.text_atlas_y
             r.text_atlas_x      += w
             r.text_atlas_h       = max(r.text_atlas_h, h)
             r.text_atlas_changed = true
