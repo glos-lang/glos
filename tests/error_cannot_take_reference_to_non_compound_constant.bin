@@ -1,0 +1,13 @@
+EXIT 1
+STDOUT 0
+
+STDERR 277
+tests/error_cannot_take_reference_to_non_compound_constant.glos:2:7: Error: Cannot take reference to non-compound compile time constant value
+
+    Y :: &X
+
+tests/error_cannot_take_reference_to_non_compound_constant.glos:1:1: Note: Here is the constant being used
+
+    X :: 69
+
+

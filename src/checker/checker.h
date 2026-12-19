@@ -23,6 +23,7 @@ size_t swizzle_index(char ch);
 bool type_is_array(Type type);
 bool type_is_trait(Type type);
 bool type_is_union(Type type, bool is_raw);
+bool type_is_compound(Type type);
 bool type_eq_without_distinct(Type a, Type b);
 
 bool is_atom_true(Node *n);

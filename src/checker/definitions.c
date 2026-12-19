@@ -901,16 +901,18 @@ void check_ident(Compiler *c, Node *n, Ref_Kind ref) {
                 break;
 
             case REF_ADDR:
-                if (!n->type.is_meta) {
-                    error_node(EK_ERROR, n, "Cannot take reference to compile time constant value");
+                if (!n->type.is_meta && !type_is_compound(n->type)) {
+                    error_node(EK_ERROR, n, "Cannot take reference to non-compound compile time constant value");
                     error_node(EK_NOTE, (Node *) definition, "Here is the constant being used");
                     exit(c, 1);
                 }
                 break;
 
             case REF_ADDR_MEMBER:
-                if (!n->type.is_meta && !type_kind_eq(definition->node.type, TYPE_MODULE)) {
-                    error_node(EK_ERROR, n, "Cannot take reference to compile time constant value");
+                if (!n->type.is_meta &&                                                              //
+                    !type_kind_eq(definition->node.type, TYPE_MODULE) && !type_is_compound(n->type)) //
+                {
+                    error_node(EK_ERROR, n, "Cannot take reference to non-compound compile time constant value");
                     error_node(EK_NOTE, (Node *) definition, "Here is the constant being used");
                     exit(c, 1);
                 }

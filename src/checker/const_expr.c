@@ -150,7 +150,10 @@ Const_Value eval_const_expr_atom(Compiler *c, Node_Atom *atom, bool ref, bool ca
             return const_value_of_var(atom->definition);
         }
 
-        assert(!ref);
+        if (ref) {
+            error_node(EK_ERROR, n, "This expression cannot be referenced at compile time");
+            exit(c, 1);
+        }
         return atom->definition->definition_spec->const_value;
 
     case TOKEN_STRING:

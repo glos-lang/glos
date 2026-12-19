@@ -43,8 +43,6 @@ typedef struct {
 #define i64_from_int128(n) (n).low
 
 // Utilities ///////////////////////////////////////////////////////////////////////////////////////
-bool type_is_compound(Type type);
-
 LLVMValueRef get_load_ptr(LLVMValueRef value);
 LLVMValueRef undo_load(LLVMValueRef value);
 

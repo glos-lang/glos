@@ -61,6 +61,32 @@ bool type_is_union(Type type, bool is_raw) {
     return !type.ref && type_kind_eq(type, TYPE_UNION) && type.spec.unionn->definition->is_c_union == is_raw;
 }
 
+static_assert(COUNT_TYPES == 32, "");
+bool type_is_compound(Type type) {
+    if (type.ref) {
+        return false;
+    }
+
+    switch (type.kind) {
+    case TYPE_TRAIT:
+    case TYPE_UNION:
+    case TYPE_STRUCT:
+    case TYPE_ARRAY:
+    case TYPE_DYNAMIC_ARRAY:
+    case TYPE_MAP:
+    case TYPE_SLICE:
+    case TYPE_STRING:
+    case TYPE_GROUP:
+        return true;
+
+    case TYPE_POLYMORPH:
+        unreachable();
+
+    default:
+        return false;
+    }
+}
+
 bool type_eq_without_distinct(Type a, Type b) {
     a.distinct = NULL;
     b.distinct = NULL;

@@ -1,0 +1,8 @@
+X :: math.Vector2 {69, 420}
+
+main :: () {
+    p := &X
+    println(*p)
+}
+
+math :: #import "math"

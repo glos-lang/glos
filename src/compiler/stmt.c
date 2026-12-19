@@ -1,5 +1,6 @@
+#include "../checker/checker.h"
+#undef exit
 #include "compiler.h"
-#include <stddef.h>
 
 void compile_var_def(Compiler *c, Node_Atom *it) {
     if (sv_match(it->node.token.sv, "_")) {

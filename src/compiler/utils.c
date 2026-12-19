@@ -1,32 +1,6 @@
 #include "../error.h"
 #include "compiler.h"
 
-static_assert(COUNT_TYPES == 32, "");
-bool type_is_compound(Type type) {
-    if (type.ref) {
-        return false;
-    }
-
-    switch (type.kind) {
-    case TYPE_TRAIT:
-    case TYPE_UNION:
-    case TYPE_STRUCT:
-    case TYPE_ARRAY:
-    case TYPE_DYNAMIC_ARRAY:
-    case TYPE_MAP:
-    case TYPE_SLICE:
-    case TYPE_STRING:
-    case TYPE_GROUP:
-        return true;
-
-    case TYPE_POLYMORPH:
-        unreachable();
-
-    default:
-        return false;
-    }
-}
-
 LLVMValueRef get_load_ptr(LLVMValueRef value) {
     assert(LLVMGetInstructionOpcode(value) == LLVMLoad);
     return LLVMGetOperand(value, 0);
