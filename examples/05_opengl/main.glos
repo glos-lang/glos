@@ -95,19 +95,19 @@ main :: () {
 
         // Text
         {
-            size := glr.prepare_text(roboto, "Hello, world!", 50)
+            size := glr.prepare_text(roboto, 50, "Hello, world!")
             glr.draw_prepared_text({(w - size.x) / 2, (h - size.y) / 2}, {1, 1, 1, 1})
 
-            size := glr.prepare_text(emoji, "✊🍆💦🥰", 50)
+            size := glr.prepare_text(emoji, 50, "✊🍆💦🥰")
             glr.draw_prepared_text({w - size.x - 10, 10}, {1, 1, 1, 1})
 
             // There is also a convenience wrapper function...
             str := strings.print("FPS: \{fps}", allocator = temporary_allocator)!
-            glr.draw_text(roboto, str, {10, 10}, 40, {1, 1, 1, 1})
+            glr.draw_text(roboto, 40, str, {10, 10}, {1, 1, 1, 1})
 
             // Ligatures and grapheme clusters are supported
             str := "Ligatures & Graphemes: |> -> => 🧑🏻‍❤️‍💋‍🧑🏿"
-            glr.draw_text(jetbrainsmono, str, {10, 80}, 30, {1, 1, 0, 1})
+            glr.draw_text(jetbrainsmono, 30, str, {10, 80}, {1, 1, 0, 1})
         }
 
         // Image
