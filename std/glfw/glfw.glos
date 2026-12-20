@@ -4867,7 +4867,7 @@ extern {
      *  @ingroup context
      */
     #link "glfwGetProcAddress"
-    GetProcAddress :: (procname: &char) -> rawptr
+    GetProcAddress :: (procname: &char) -> ()
 
     /*! @brief Returns whether the Vulkan loader and an ICD have been found.
      *
