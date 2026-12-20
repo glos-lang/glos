@@ -402,8 +402,8 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
                 Node_Atom *it = (Node_Atom *) define->name;
                 assert(!it->definition_spec->llvm);
 
-                const ABI_Info it_abi = abi.args[abi_iota++];
-                const bool     it_is_underscore = sv_eq(it->node.token.sv, SV_Lit("_"));
+                ABI_Info   it_abi = abi.args[abi_iota++];
+                const bool it_is_underscore = sv_eq(it->node.token.sv, SV_Lit("_"));
 
                 static_assert(ABI_DIRECT_TYPES_MAX == 2, "");
                 switch (it_abi.direct_types_count) {
@@ -473,6 +473,9 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
                     if (it_is_underscore) {
                         arg_iota += 2;
                     } else {
+                        LLVMTypeRef type = LLVMStructTypeInContext(
+                            c->llvm_context, it_abi.direct_types, it_abi.direct_types_count, false);
+
                         compile_var_def(c, it);
 
                         // First half
@@ -480,10 +483,8 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
                             c->llvm_builder, LLVMGetParam(c->llvm_fn, arg_iota++), it->definition_spec->llvm);
 
                         // Second half
-                        LLVMTypeRef  llvm_i8_type = LLVMInt8TypeInContext(c->llvm_context);
-                        LLVMValueRef indices[] = {LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), 8, false)};
-                        LLVMValueRef second = LLVMBuildGEP2(
-                            c->llvm_builder, llvm_i8_type, it->definition_spec->llvm, indices, len(indices), "");
+                        LLVMValueRef second =
+                            LLVMBuildStructGEP2(c->llvm_builder, type, it->definition_spec->llvm, 1, "");
                         LLVMBuildStore(c->llvm_builder, LLVMGetParam(c->llvm_fn, arg_iota++), second);
                     }
                     break;

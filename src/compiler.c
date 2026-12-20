@@ -83,6 +83,10 @@ static void compiler_init_llvm_target_data(Compiler *c) {
         LLVMCreateTargetMachine(target, triple, "generic", "", opt_level, LLVMRelocPIC, LLVMCodeModelDefault);
     c->llvm_target_data = LLVMCreateTargetDataLayout(c->llvm_target_machine);
 
+    char *layout = LLVMCopyStringRepOfTargetData(c->llvm_target_data);
+    LLVMSetDataLayout(c->llvm_module, layout);
+    LLVMDisposeMessage(layout);
+
     // Initialize the common types
     {
         LLVMTypeRef slice_fields[] = {
