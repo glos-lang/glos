@@ -2073,7 +2073,7 @@ LLVMValueRef compile_expr_call(Compiler *c, Node_Call *call, bool ref) {
             LLVMPositionBuilderAtEnd(c->llvm_builder, merge_block);
             LLVMValueRef      phi_values[] = {null_value, not_null_value};
             LLVMBasicBlockRef phi_blocks[] = {null_block, not_null_block};
-            LLVMValueRef      count = llvm_build_phi(c, ptr_type, phi_values, phi_blocks, len(phi_blocks));
+            LLVMValueRef      count = llvm_build_phi(c, i64_type, phi_values, phi_blocks, len(phi_blocks));
 
             LLVMBuildStore(
                 c->llvm_builder, count, LLVMBuildStructGEP2(c->llvm_builder, c->llvm_slice_type, string, 1, ""));

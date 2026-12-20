@@ -466,7 +466,7 @@ void compile_call_begin(Compiler *c, Call_Compiler *call, Typed_LLVM_Value fn, s
 void compile_call_arg(Compiler *c, Call_Compiler *call, size_t arg_index, Typed_LLVM_Value *arg) {
     LLVMValueRef expr = arg->value;
 
-    const ABI_Info arg_info = get_abi_info_for_type(c, arg->type, true);
+    ABI_Info arg_info = get_abi_info_for_type(c, arg->type, true);
     call->args_info[arg_index] = arg_info;
 
     static_assert(ABI_DIRECT_TYPES_MAX == 2, "");
@@ -529,14 +529,13 @@ void compile_call_arg(Compiler *c, Call_Compiler *call, size_t arg_index, Typed_
         break;
 
     case 2: {
-        // First half
+        LLVMTypeRef type =
+            LLVMStructTypeInContext(c->llvm_context, arg_info.direct_types, arg_info.direct_types_count, false);
+
         LLVMValueRef first = undo_load(expr);
         da_push(&c->arg_values, LLVMBuildLoad2(c->llvm_builder, arg_info.direct_types[0], first, ""));
 
-        // Second half
-        LLVMTypeRef  llvm_i8_type = LLVMInt8TypeInContext(c->llvm_context);
-        LLVMValueRef indices[] = {LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), 8, false)};
-        LLVMValueRef second = LLVMBuildGEP2(c->llvm_builder, llvm_i8_type, first, indices, len(indices), "");
+        LLVMValueRef second = LLVMBuildStructGEP2(c->llvm_builder, type, first, 1, "");
         da_push(&c->arg_values, LLVMBuildLoad2(c->llvm_builder, arg_info.direct_types[1], second, ""));
     } break;
 
@@ -597,14 +596,13 @@ LLVMValueRef compile_call_finalize(Compiler *c, Call_Compiler *call, bool raw, b
             if (!raw) {
                 memory = compile_alloca(c, call->fn_spec->return_type->llvm);
 
-                // First half
+                LLVMTypeRef type = LLVMStructTypeInContext(
+                    c->llvm_context, call->return_info.direct_types, call->return_info.direct_types_count, false);
+
                 LLVMValueRef first = memory;
                 LLVMBuildStore(c->llvm_builder, LLVMBuildExtractValue(c->llvm_builder, result, 0, ""), first);
 
-                // Second half
-                LLVMTypeRef  llvm_i8_type = LLVMInt8TypeInContext(c->llvm_context);
-                LLVMValueRef indices[] = {LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), 8, false)};
-                LLVMValueRef second = LLVMBuildGEP2(c->llvm_builder, llvm_i8_type, memory, indices, len(indices), "");
+                LLVMValueRef second = LLVMBuildStructGEP2(c->llvm_builder, type, first, 1, "");
                 LLVMBuildStore(c->llvm_builder, LLVMBuildExtractValue(c->llvm_builder, result, 1, ""), second);
             }
             break;
@@ -758,16 +756,12 @@ void compile_return_error(Compiler *c, Node *n, LLVMValueRef error) {
         static_assert(ABI_DIRECT_TYPES_MAX == 2, "");
         switch (abi.direct_types_count) {
         case 0: {
-            LLVMTypeRef  i8 = LLVMInt8TypeInContext(c->llvm_context);
-            LLVMValueRef zeroes = LLVMConstInt(
-                LLVMInt64TypeInContext(c->llvm_context),
-                LLVMABISizeOfType(c->llvm_target_data, n->type.llvm) -
-                    LLVMABISizeOfType(c->llvm_target_data, LLVMTypeOf(error)),
-                true);
-
             LLVMValueRef memory = LLVMGetParam(c->llvm_fn, 0);
-            LLVMBuildMemSet(c->llvm_builder, memory, LLVMConstNull(i8), zeroes, 1);
-            LLVMBuildStore(c->llvm_builder, error, LLVMBuildGEP2(c->llvm_builder, i8, memory, &zeroes, 1, ""));
+            LLVMBuildStore(c->llvm_builder, LLVMConstNull(n->type.llvm), memory);
+            LLVMBuildStore(
+                c->llvm_builder,
+                error,
+                LLVMBuildStructGEP2(c->llvm_builder, n->type.llvm, memory, n->type.spec.group.count - 1, ""));
             LLVMBuildRetVoid(c->llvm_builder);
         } break;
 
