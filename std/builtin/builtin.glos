@@ -10,13 +10,13 @@
 }
 
 panic :: (message: ...fmt.Format, location := #caller_location, label := "") -> ! {
-    C.fflush(C.FILE(os.stdout))
+    C.fflush(&C.FILE(os.stdout))
 
     eprint(location, label)
     wprint(&Prefix_With_Colon {label != ""}, ...message)
     eprintln()
 
-    C.fflush(C.FILE(os.stderr))
+    C.fflush(&C.FILE(os.stderr))
     C.abort()
 
     Prefix_With_Colon :: struct {

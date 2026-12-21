@@ -162,7 +162,7 @@ map_entry_not_found :: (location: Source_Code_Location, key: $K) -> ! {
     fmt.value(os.stderr, key, true)
     wprintln(os.stderr)
 
-    C.fflush(C.FILE(os.stdout))
-    C.fflush(C.FILE(os.stderr))
+    C.fflush(&C.FILE(os.stdout))
+    C.fflush(&C.FILE(os.stderr))
     C.abort()
 }

@@ -1,14 +1,14 @@
-FILE :: distinct rawptr
+FILE :: struct {}
 
 extern {
-    fgetc :: (f: FILE) -> int
-    fputc :: (c: int, f: FILE) -> int
+    fgetc :: (f: &FILE) -> int
+    fputc :: (c: int, f: &FILE) -> int
     puts :: (s: &char) -> int
     printf :: (fmt: &char, ...) -> int
-    fprintf :: (f: FILE, fmt: &char, ...) -> int
+    fprintf :: (f: &FILE, fmt: &char, ...) -> int
     snprintf :: (out: &char, size: size_t, fmt: &char, ...) -> int
-    fwrite :: (ptr: rawptr, size: size_t, count: size_t, f: FILE) -> size_t
-    fflush :: (f: FILE) -> int
+    fwrite :: (ptr: rawptr, size: size_t, count: size_t, f: &FILE) -> size_t
+    fflush :: (f: &FILE) -> int
     exit :: (code: int) -> !
     abort :: () -> !
     memcmp :: (a: rawptr, b: rawptr, n: size_t) -> int
@@ -22,12 +22,12 @@ extern {
     memchr :: (s: rawptr, ch: int, count: size_t) -> rawptr
     strlen :: (s: &char) -> size_t
     atexit :: (function: ()) -> int
-    fopen :: (path: &char, mode: &char) -> FILE
-    fclose :: (f: FILE) -> int
-    fseek :: (f: FILE, offset: int, whence: int) -> int
-    ferror :: (f: FILE) -> int
-    fread :: (ptr: rawptr, size: size_t, count: size_t, f: FILE) -> size_t
-    feof :: (stream: FILE) -> int
+    fopen :: (path: &char, mode: &char) -> &FILE
+    fclose :: (f: &FILE) -> int
+    fseek :: (f: &FILE, offset: int, whence: int) -> int
+    ferror :: (f: &FILE) -> int
+    fread :: (ptr: rawptr, size: size_t, count: size_t, f: &FILE) -> size_t
+    feof :: (stream: &FILE) -> int
     strtod :: (s: &char, end: &&char) -> double
     strtoll :: (s: &char, end: &&char, base: int) -> longlong
     strtoull :: (s: &char, end: &&char, base: int) -> ulonglong
