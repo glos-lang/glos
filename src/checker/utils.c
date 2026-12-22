@@ -468,7 +468,7 @@ static_assert(COUNT_NODES == 35, "");
 void cast_untyped(Compiler *c, Node *n, Type expected) {
     switch (n->kind) {
     case NODE_ATOM: {
-        static_assert(COUNT_TOKENS == 96, "");
+        static_assert(COUNT_TOKENS == 97, "");
         switch (n->token.kind) {
         case TOKEN_INT:
             n->type = expected;

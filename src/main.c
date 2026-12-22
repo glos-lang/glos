@@ -350,28 +350,18 @@ int main(int argc, char **argv) {
     }
 
     // Import the builtin module
-    perf_begin();
     compiler.builtin_module = import_std_module(&compiler, SV_Lit("builtin"));
-    perf_end("builtin module");
 
     // Import the fmt module
-    perf_begin();
     compiler.fmt_module = import_std_module(&compiler, SV_Lit("fmt"));
-    perf_end("fmt module");
 
     // Import the hash module
-    perf_begin();
     compiler.hash_module = import_std_module(&compiler, SV_Lit("hash"));
-    perf_end("hash module");
 
     // Import the C module
-    perf_begin();
     compiler.C_module = import_std_module(&compiler, SV_Lit("C"));
-    perf_end("C module");
 
     // Main module
-    perf_begin();
-
     parser.module_current = compiler.main_module;
     if (compiler.main_module->is_file) {
         if (parse_file(&parser, input_path) != PARSE_OK) {
@@ -399,15 +389,9 @@ int main(int argc, char **argv) {
         }
     }
 
-    perf_end("main module");
-
-    if (compiler.run) {
-        temporary_files_push(output_path);
-    }
-
     perf_begin();
     check_nodes(&compiler);
-    perf_end("analysis");
+    perf_end("Analysis");
 
     ll_foreach(it, &modules) {
         SV path = {0};

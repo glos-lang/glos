@@ -409,7 +409,7 @@ static bool lexer_read_if_rune_is_ident(Lexer *l) {
     return true;
 }
 
-static_assert(COUNT_TOKENS == 96, "");
+static_assert(COUNT_TOKENS == 97, "");
 Token lexer_iter(Lexer *l) {
     skip_whitespace(l);
 
@@ -815,6 +815,8 @@ Token lexer_iter(Lexer *l) {
             token.kind = TOKEN_DIRECTIVE_EMBED;
         } else if (sv_match(token.sv, "#import")) {
             token.kind = TOKEN_DIRECTIVE_IMPORT;
+        } else if (sv_match(token.sv, "#atomic")) {
+            token.kind = TOKEN_DIRECTIVE_ATOMIC;
         } else if (sv_match(token.sv, "#static")) {
             token.kind = TOKEN_DIRECTIVE_STATIC;
         } else if (sv_match(token.sv, "#thread")) {

@@ -874,7 +874,7 @@ static void local_assert(Parser *p, bool expected_is_local, Token token, const c
     }
 }
 
-static_assert(COUNT_TOKENS == 96, "");
+static_assert(COUNT_TOKENS == 97, "");
 static Node *parse_expr(Parser *p, Power mbp, bool groups_allowed, bool compounds_allowed, bool *should_be_switch) {
     Node_For *range_for = p->state.range_for; // Only lasts a singular level
     p->state.range_for = false;
@@ -1608,6 +1608,42 @@ static Node *parse_expr(Parser *p, Power mbp, bool groups_allowed, bool compound
 
         if (!p->state.in_compile_time_condition) {
             parser_import(p, import);
+        }
+    } break;
+
+    case TOKEN_DIRECTIVE_ATOMIC: {
+        node = node_alloc(p->module_current, NODE_UNARY, token);
+        Node_Unary *unary = (Node_Unary *) node;
+
+        unary->value = parse_expr(p, POWER_PRE, false, compounds_allowed, NULL);
+        if (mbp < POWER_SET) {
+            Token peek = peek_token(p);
+            if (token_kind_to_power(peek.kind) == POWER_SET && !peek.newline) {
+                p->state.peeked = false;
+                Node_Binary *binary = (Node_Binary *) node_alloc(p->module_current, NODE_BINARY, peek);
+                binary->lhs = unary->value;
+                p->state.range_for = range_for;
+                binary->rhs = parse_expr(p, POWER_SET, false, compounds_allowed, NULL);
+                unary->value = (Node *) binary;
+            }
+        }
+
+        bool ok = false;
+        if (unary->value->kind == NODE_ATOM) {
+            ok = (unary->value->token.kind == TOKEN_IDENT);
+        } else if (unary->value->kind == NODE_UNARY) {
+            ok = (unary->value->token.kind == TOKEN_MUL);
+        } else if (unary->value->kind == NODE_BINARY) {
+            ok = token_kind_to_power(unary->value->token.kind) == POWER_SET;
+        } else if (unary->value->kind == NODE_INDEX) {
+            ok = !((Node_Index *) unary->value)->is_ranged;
+        } else if (unary->value->kind == NODE_MEMBER) {
+            ok = true;
+        }
+
+        if (!ok) {
+            error_node(EK_ERROR, unary->value, "This expression is not atomic");
+            exit(1);
         }
     } break;
 

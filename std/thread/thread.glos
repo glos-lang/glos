@@ -1,0 +1,48 @@
+#if PLATFORM == .WINDOWS {
+    Thread :: distinct rawptr
+} else {
+    Thread :: distinct u64
+}
+
+Thread_Proc :: (arg: rawptr)
+
+new :: (proc: Thread_Proc, arg: rawptr) -> Thread, error {
+    #if PLATFORM == .WINDOWS {
+        thread := win.CreateThread(null, 0, ((arg: rawptr) -> win.DWORD)(rawptr(proc)), arg, 0, null)
+        if thread == null {
+            win.get_error()?
+        }
+        return Thread(thread), null
+    } else {
+        thread: posix.pthread_t
+        if posix.pthread_create(&thread, null, ((arg: rawptr) -> rawptr)(rawptr(proc)), arg) != 0 {
+            C.get_errno()?
+        }
+        return Thread(thread), null
+    }
+}
+
+join :: (this: Thread) -> error {
+    #if PLATFORM == .WINDOWS {
+        if win.WaitForSingleObject(rawptr(this), 0xFFFFFFFF) == win.WAIT_FAILED {
+            return win.get_error()
+        }
+
+        win.CloseHandle(rawptr(this))
+        return null
+    } else {
+        if posix.pthread_join(posix.pthread_t(this), null) != 0 {
+            return C.get_errno()
+        }
+        return null
+    }
+}
+
+C   :: #import "C"
+mem :: #import "memory"
+
+#if PLATFORM == .WINDOWS {
+    win :: #import "windows"
+} else {
+    posix :: #import "posix"
+}

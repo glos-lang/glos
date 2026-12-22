@@ -1,0 +1,19 @@
+counter: s64
+
+worker :: (arg: rawptr) {
+    for i := range 1000000 {
+        #atomic counter += i
+    }
+}
+
+main :: () {
+    t1 := thread.new(worker, null)!
+    t2 := thread.new(worker, null)!
+
+    t1.join()!
+    t2.join()!
+
+    println("counter = \{counter}")
+}
+
+thread :: #import "thread"

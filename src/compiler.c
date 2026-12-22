@@ -226,7 +226,6 @@ void compiler_build(Compiler *c, const char *output_path) {
     perf_end("LLVM code generation");
 
     perf_begin();
-
     {
         char passes[16];
         snprintf(passes, sizeof(passes), "default<O%d>", c->optimization_level);
@@ -235,10 +234,14 @@ void compiler_build(Compiler *c, const char *output_path) {
         LLVMRunPasses(c->llvm_module, passes, c->llvm_target_machine, pass_builder_options);
         LLVMDisposePassBuilderOptions(pass_builder_options);
     }
+    perf_end("LLVM optimization");
 
+    perf_begin();
     LLVMDIBuilderFinalize(c->llvm_debug_builder);
     LLVMDisposeDIBuilder(c->llvm_debug_builder);
+    perf_end("LLVM debug info emission");
 
+    perf_begin();
     const char *object_path = temp_replace_suffix(output_path, EXE_FILE_EXTENSION, OBJ_FILE_EXTENSION);
     temporary_files_push(object_path);
     {
