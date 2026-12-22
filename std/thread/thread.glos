@@ -7,33 +7,18 @@
 Thread_Proc :: (arg: rawptr)
 
 new :: (proc: Thread_Proc, arg: rawptr) -> Thread, error {
-    Data :: struct {
-        arg:  rawptr
-        proc: Thread_Proc
-    }
-    data := Data {arg  = arg, proc = proc}
-
     #if PLATFORM == .WINDOWS {
-        thread := win.CreateThread(null, 0, (arg: rawptr) -> win.DWORD {
-            data := &Data(arg)
-            data.proc(data.arg)
-            return 0
-        }, rawptr(mem.clone(data)?), 0, null)
-
+        thread := win.CreateThread(null, 0, ((arg: rawptr) -> win.DWORD)(rawptr(proc)), arg, 0, null)
         if thread == null {
             win.get_error()?
         }
         return Thread(thread), null
     } else {
-        thread: Thread
-        if posix.pthread_create(&posix.pthread_t(&thread), null, (arg: rawptr) -> rawptr {
-            data := &Data(arg)
-            data.proc(data.arg)
-            return null
-        }, rawptr(mem.clone(data)?)) != 0 {
+        thread: posix.pthread_t
+        if posix.pthread_create(&thread, null, ((arg: rawptr) -> rawptr)(rawptr(proc)), arg) != 0 {
             C.get_errno()?
         }
-        return thread, null
+        return Thread(thread), null
     }
 }
 
