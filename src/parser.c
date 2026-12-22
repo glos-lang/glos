@@ -1634,7 +1634,7 @@ static Node *parse_expr(Parser *p, Power mbp, bool groups_allowed, bool compound
         } else if (unary->value->kind == NODE_UNARY) {
             ok = (unary->value->token.kind == TOKEN_MUL);
         } else if (unary->value->kind == NODE_BINARY) {
-            ok = (unary->value->token.kind == TOKEN_SET);
+            ok = token_kind_to_power(unary->value->token.kind) == POWER_SET;
         } else if (unary->value->kind == NODE_INDEX) {
             ok = !((Node_Index *) unary->value)->is_ranged;
         } else if (unary->value->kind == NODE_MEMBER) {

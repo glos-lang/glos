@@ -736,6 +736,173 @@ LLVMValueRef compile_expr_throw(Compiler *c, Node_Throw *throw, bool ref) {
     return NULL;
 }
 
+static bool atomic_rmw_op(Token_Kind op, bool is_float, LLVMAtomicRMWBinOp *out) {
+    switch (op) {
+    case TOKEN_ADD_SET:
+        *out = is_float ? LLVMAtomicRMWBinOpFAdd : LLVMAtomicRMWBinOpAdd;
+        return true;
+
+    case TOKEN_SUB_SET:
+        *out = is_float ? LLVMAtomicRMWBinOpFSub : LLVMAtomicRMWBinOpSub;
+        return true;
+
+    case TOKEN_BAND_SET:
+        *out = LLVMAtomicRMWBinOpAnd;
+        return !is_float;
+
+    case TOKEN_BOR_SET:
+        *out = LLVMAtomicRMWBinOpOr;
+        return !is_float;
+
+    case TOKEN_BXOR_SET:
+        *out = LLVMAtomicRMWBinOpXor;
+        return !is_float;
+
+    default:
+        return false;
+    }
+}
+
+static LLVMValueRef apply_arith_op(LLVMBuilderRef b, Token_Kind op, Type type, LLVMValueRef x, LLVMValueRef y) {
+    const bool is_float = type_is_float(type);
+    const bool is_signed = type_is_signed(type);
+    switch (op) {
+    case TOKEN_ADD_SET:
+        return is_float ? LLVMBuildFAdd(b, x, y, "") : LLVMBuildAdd(b, x, y, "");
+
+    case TOKEN_SUB_SET:
+        return is_float ? LLVMBuildFSub(b, x, y, "") : LLVMBuildSub(b, x, y, "");
+
+    case TOKEN_MUL_SET:
+        return is_float ? LLVMBuildFMul(b, x, y, "") : LLVMBuildMul(b, x, y, "");
+
+    case TOKEN_DIV_SET:
+        return is_float ? LLVMBuildFDiv(b, x, y, "")
+                        : (is_signed ? LLVMBuildSDiv(b, x, y, "") : LLVMBuildUDiv(b, x, y, ""));
+
+    case TOKEN_MOD_SET:
+        assert(!is_float);
+        return is_signed ? LLVMBuildSRem(b, x, y, "") : LLVMBuildURem(b, x, y, "");
+
+    case TOKEN_SHL_SET:
+        return LLVMBuildShl(b, x, y, "");
+
+    case TOKEN_SHR_SET:
+        return is_signed ? LLVMBuildAShr(b, x, y, "") : LLVMBuildLShr(b, x, y, "");
+
+    case TOKEN_BOR_SET:
+        return LLVMBuildOr(b, x, y, "");
+
+    case TOKEN_BAND_SET:
+        return LLVMBuildAnd(b, x, y, "");
+
+    case TOKEN_BXOR_SET:
+        return LLVMBuildXor(b, x, y, "");
+
+    default:
+        unreachable();
+        break;
+    }
+}
+
+static LLVMValueRef compile_atomic_arith_assign(
+    Compiler    *c,
+    Token_Kind   op,
+    LLVMValueRef ptr,
+    LLVMValueRef value,
+    Type        *type,
+    unsigned     align) //
+{
+    const LLVMAtomicOrdering sc = LLVMAtomicOrderingSequentiallyConsistent;
+    LLVMAtomicRMWBinOp       bin;
+
+    if (type->ref || type->kind == TYPE_RAWPTR || type->kind == TYPE_FN) {
+        Type addr = {.kind = TYPE_U64};
+        compile_type(c, &addr);
+
+        value = LLVMBuildPtrToInt(c->llvm_builder, value, addr.llvm, "");
+        return LLVMBuildIntToPtr(
+            c->llvm_builder, compile_atomic_arith_assign(c, op, ptr, value, &addr, align), type->llvm, "");
+    }
+
+    if (type->kind == TYPE_BOOL) {
+        assert(op == TOKEN_BAND_SET || op == TOKEN_BOR_SET || op == TOKEN_BXOR_SET);
+        atomic_rmw_op(op, 0, &bin);
+        value = LLVMBuildZExt(c->llvm_builder, value, LLVMInt8TypeInContext(c->llvm_context), "");
+
+        LLVMValueRef old = LLVMBuildAtomicRMW(c->llvm_builder, bin, ptr, value, sc, 0);
+        LLVMSetAlignment(old, align);
+        return LLVMBuildTrunc(
+            c->llvm_builder, apply_arith_op(c->llvm_builder, op, (Type) {.kind = TYPE_U8}, old, value), type->llvm, "");
+    }
+
+    const bool   is_float = type_is_float(*type);
+    LLVMTypeKind type_kind = LLVMGetTypeKind(type->llvm);
+    const bool   is_fp80 = type_kind == LLVMX86_FP80TypeKind;
+
+    if (!is_fp80 && atomic_rmw_op(op, is_float, &bin)) {
+        LLVMValueRef old = LLVMBuildAtomicRMW(c->llvm_builder, bin, ptr, value, sc, 0);
+        LLVMSetAlignment(old, align);
+        return apply_arith_op(c->llvm_builder, op, *type, old, value);
+    }
+
+    LLVMTypeRef mem = type->llvm;
+    if (is_float) {
+        mem = LLVMIntTypeInContext(c->llvm_context, compile_sizeof(c, type) * 8);
+    }
+
+    LLVMTypeRef i80 = LLVMIntTypeInContext(c->llvm_context, 80);
+    LLVMTypeRef i32 = LLVMInt32TypeInContext(c->llvm_context);
+    const bool  narrow = !is_float && LLVMGetIntTypeWidth(type->llvm) < 32;
+
+    LLVMBasicBlockRef entry = LLVMGetInsertBlock(c->llvm_builder);
+    LLVMValueRef      fn = LLVMGetBasicBlockParent(entry);
+    LLVMBasicBlockRef loop = LLVMAppendBasicBlockInContext(c->llvm_context, fn, "");
+    LLVMBasicBlockRef done = LLVMAppendBasicBlockInContext(c->llvm_context, fn, "");
+
+    LLVMValueRef init = LLVMBuildLoad2(c->llvm_builder, mem, ptr, "");
+    LLVMSetOrdering(init, LLVMAtomicOrderingMonotonic);
+    LLVMSetAlignment(init, align);
+    LLVMBuildBr(c->llvm_builder, loop);
+
+    LLVMPositionBuilderAtEnd(c->llvm_builder, loop);
+    LLVMValueRef expected = LLVMBuildPhi(c->llvm_builder, mem, "");
+
+    LLVMValueRef x = expected, y = value;
+    if (is_fp80) x = LLVMBuildTrunc(c->llvm_builder, x, i80, "");
+    if (is_float) x = LLVMBuildBitCast(c->llvm_builder, x, type->llvm, "");
+    if (narrow) {
+        const bool is_signed = type_is_signed(*type);
+        x = LLVMBuildIntCast2(c->llvm_builder, x, i32, is_signed, "");
+        y = LLVMBuildIntCast2(c->llvm_builder, y, i32, is_signed, "");
+    }
+
+    LLVMValueRef new_val = apply_arith_op(c->llvm_builder, op, *type, x, y);
+    if (narrow) new_val = LLVMBuildTrunc(c->llvm_builder, new_val, type->llvm, "");
+
+    LLVMValueRef desired = new_val;
+    if (is_fp80) {
+        desired = LLVMBuildBitCast(c->llvm_builder, desired, i80, "");
+        desired = LLVMBuildZExt(c->llvm_builder, desired, mem, "");
+    } else if (is_float) {
+        desired = LLVMBuildBitCast(c->llvm_builder, desired, mem, "");
+    }
+
+    LLVMValueRef cas = LLVMBuildAtomicCmpXchg(c->llvm_builder, ptr, expected, desired, sc, sc, 0);
+    LLVMSetAlignment(cas, align);
+    LLVMSetWeak(cas, 1);
+    LLVMValueRef seen = LLVMBuildExtractValue(c->llvm_builder, cas, 0, "");
+    LLVMValueRef ok = LLVMBuildExtractValue(c->llvm_builder, cas, 1, "");
+    LLVMBuildCondBr(c->llvm_builder, ok, done, loop);
+
+    LLVMValueRef      vals[] = {init, seen};
+    LLVMBasicBlockRef blocks[] = {entry, loop};
+    LLVMAddIncoming(expected, vals, blocks, 2);
+
+    LLVMPositionBuilderAtEnd(c->llvm_builder, done);
+    return new_val;
+}
+
 LLVMValueRef compile_expr_unary(Compiler *c, Node_Unary *unary, bool ref) {
     Node *n = (Node *) unary;
 
@@ -776,12 +943,34 @@ LLVMValueRef compile_expr_unary(Compiler *c, Node_Unary *unary, bool ref) {
         return LLVMConstInt(n->type.llvm, n->token.as.integer, false);
 
     case TOKEN_DIRECTIVE_ATOMIC: {
+        if (unary->value->kind == NODE_BINARY) {
+            Node_Binary *assign = (Node_Binary *) unary->value;
+            assert(token_kind_to_power(assign->node.token.kind) == POWER_SET);
+
+            LLVMValueRef ptr = compile_expr(c, assign->lhs, true);
+            value = compile_expr(c, assign->rhs, false);
+            set_debug_pos(c, n->token.pos);
+
+            if (assign->node.token.kind == TOKEN_SET) {
+                value = LLVMBuildStore(c->llvm_builder, value, ptr);
+                LLVMSetOrdering(value, LLVMAtomicOrderingSequentiallyConsistent);
+                LLVMSetAlignment(value, compile_sizeof(c, &assign->lhs->type));
+            } else {
+                compile_atomic_arith_assign(
+                    c,
+                    assign->node.token.kind,
+                    ptr,
+                    value,
+                    &assign->lhs->type,
+                    LLVMABIAlignmentOfType(c->llvm_target_data, assign->lhs->type.llvm));
+            }
+            return NULL;
+        }
+
         value = compile_expr(c, unary->value, false);
         set_debug_pos(c, n->token.pos);
         LLVMSetOrdering(value, LLVMAtomicOrderingSequentiallyConsistent);
-
-        Node *expr = unary->value->kind == NODE_BINARY ? ((Node_Binary *) unary->value)->lhs : unary->value;
-        LLVMSetAlignment(value, compile_sizeof(c, &expr->type));
+        LLVMSetAlignment(value, compile_sizeof(c, &unary->value->type));
         return value;
     }
 
