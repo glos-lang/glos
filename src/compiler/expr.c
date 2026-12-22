@@ -606,7 +606,7 @@ void compile_optional_arguments(Compiler *c, Typed_LLVM_Value *args, const Type_
 
 LLVMValueRef compile_expr_atom(Compiler *c, Node_Atom *atom, bool ref) {
     Node *n = (Node *) atom;
-    static_assert(COUNT_TOKENS == 96, "");
+    static_assert(COUNT_TOKENS == 97, "");
     switch (n->token.kind) {
     case TOKEN_INT:
         return LLVMConstInt(n->type.llvm, n->token.as.integer, type_is_signed(n->type));
@@ -740,7 +740,7 @@ LLVMValueRef compile_expr_unary(Compiler *c, Node_Unary *unary, bool ref) {
     Node *n = (Node *) unary;
 
     LLVMValueRef value = NULL;
-    static_assert(COUNT_TOKENS == 96, "");
+    static_assert(COUNT_TOKENS == 97, "");
     switch (n->token.kind) {
     case TOKEN_SUB:
         value = compile_expr(c, unary->value, false);
@@ -774,6 +774,16 @@ LLVMValueRef compile_expr_unary(Compiler *c, Node_Unary *unary, bool ref) {
 
     case TOKEN_OFFSETOF:
         return LLVMConstInt(n->type.llvm, n->token.as.integer, false);
+
+    case TOKEN_DIRECTIVE_ATOMIC: {
+        value = compile_expr(c, unary->value, false);
+        set_debug_pos(c, n->token.pos);
+        LLVMSetOrdering(value, LLVMAtomicOrderingSequentiallyConsistent);
+
+        Node *expr = unary->value->kind == NODE_BINARY ? ((Node_Binary *) unary->value)->lhs : unary->value;
+        LLVMSetAlignment(value, compile_sizeof(c, &expr->type));
+        return value;
+    }
 
     default:
         unreachable();
@@ -1329,7 +1339,7 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
             "");
     }
 
-    static_assert(COUNT_TOKENS == 96, "");
+    static_assert(COUNT_TOKENS == 97, "");
     switch (n->token.kind) {
     case TOKEN_ADD:
     case TOKEN_SUB:
@@ -1443,6 +1453,7 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
         LLVMValueRef rhs = compile_expr(c, binary->rhs, false);
         set_debug_pos(c, n->token.pos);
 
+        LLVMValueRef result = NULL;
         if (binary->lhs->type.kind == TYPE_GROUP) {
             const size_t count = binary->lhs->type.spec.group.count;
             assert(c->group_values.count == group_values_count_save + count * 2);
@@ -1462,12 +1473,12 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
             {
                 // Pass
             } else {
-                LLVMBuildStore(c->llvm_builder, rhs, lhs);
+                result = LLVMBuildStore(c->llvm_builder, rhs, lhs);
             }
         }
 
         c->group_values.count = group_values_count_save;
-        return NULL;
+        return result;
     }
 
     case TOKEN_LOR: {

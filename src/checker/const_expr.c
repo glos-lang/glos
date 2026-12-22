@@ -92,7 +92,7 @@ Const_Value const_value_of_var(Node_Atom *var) {
 Const_Value eval_const_expr_atom(Compiler *c, Node_Atom *atom, bool ref, bool casting_untyped) {
     Node *n = (Node *) atom;
 
-    static_assert(COUNT_TOKENS == 96, "");
+    static_assert(COUNT_TOKENS == 97, "");
     switch (n->token.kind) {
     case TOKEN_INT:
         return const_value_u64(n->token.as.integer);
@@ -238,7 +238,7 @@ Const_Value eval_const_expr_unary(Compiler *c, Node_Unary *unary, bool casting_u
 
     Const_Value value = {0};
 
-    static_assert(COUNT_TOKENS == 96, "");
+    static_assert(COUNT_TOKENS == 97, "");
     switch (n->token.kind) {
     case TOKEN_SUB:
         value = eval_const_expr(c, unary->value, false, casting_untyped);
@@ -292,6 +292,9 @@ Const_Value eval_const_expr_unary(Compiler *c, Node_Unary *unary, bool casting_u
 
     case TOKEN_OFFSETOF:
         return const_value_u64(n->token.as.integer);
+
+    case TOKEN_DIRECTIVE_ATOMIC:
+        return eval_const_expr(c, unary->value, false, casting_untyped);
 
     default:
         unreachable();
@@ -627,7 +630,7 @@ Const_Value eval_const_expr_binary(Compiler *c, Node_Binary *binary, bool castin
     {
         typedef Const_Value (*Op)(Compiler *c, Type type, Const_Value lhs, Const_Value rhs, Node_Binary *binary);
 
-        static_assert(COUNT_TOKENS == 96, "");
+        static_assert(COUNT_TOKENS == 97, "");
         static const Op ops[COUNT_TOKENS] = {
             [TOKEN_ADD] = const_value_add,
             [TOKEN_SUB] = const_value_sub,
@@ -657,7 +660,7 @@ Const_Value eval_const_expr_binary(Compiler *c, Node_Binary *binary, bool castin
         }
     }
 
-    static_assert(COUNT_TOKENS == 96, "");
+    static_assert(COUNT_TOKENS == 97, "");
     switch (n->token.kind) {
     case TOKEN_LOR:
         lhs = eval_const_expr(c, binary->lhs, false, casting_untyped);
