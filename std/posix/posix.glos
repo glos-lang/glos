@@ -79,6 +79,22 @@ timespec :: struct {
 
 time_t :: s64
 
+#if PLATFORM == .MACOS {
+    pthread_t :: distinct rawptr
+
+    pthread_attr_t :: struct {
+        sig:    s64
+        opaque: [56]u8
+    }
+} else {
+    pthread_t :: distinct u64
+
+    pthread_attr_t :: union 'C' {
+        size:  [56]u8
+        align: s64
+    }
+}
+
 extern {
     mkdir :: (pathname: &C.char, mode: C.uint) -> C.int
     rmdir :: (pathname: &C.char) -> C.int
@@ -118,6 +134,9 @@ extern {
     timegm :: (tm: &tm) -> time_t
 
     nanosleep :: (duration: &timespec, rem: &timespec) -> C.int
+
+    pthread_create :: (newthread: &pthread_t, attr: &pthread_attr_t, start_routine: ((arg: rawptr) -> rawptr), arg: rawptr) -> C.int
+    pthread_join :: (thread: pthread_t, retval: &rawptr) -> C.int
 }
 
 C :: #import "C"
