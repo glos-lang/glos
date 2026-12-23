@@ -7,8 +7,8 @@ worker :: (arg: rawptr) {
 }
 
 main :: () {
-    t1 := thread.new(worker, null)!
-    t2 := thread.new(worker, null)!
+    t1 := os.new_thread(worker, null)!
+    t2 := os.new_thread(worker, null)!
 
     t1.join()!
     t2.join()!
@@ -16,4 +16,4 @@ main :: () {
     println("counter = \{counter}")
 }
 
-thread :: #import "thread"
+os :: #import "os"

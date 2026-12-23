@@ -1820,6 +1820,28 @@ LLVMValueRef compile_expr_member(Compiler *c, Node_Member *member, bool ref) {
         set_debug_pos(c, n->token.pos);
     }
 
+    if (member->method) {
+        assert(member->method->node.type.kind == TYPE_FN);
+        const Type_Fn *spec = member->method->node.type.spec.fn;
+
+        assert(spec->args_count);
+        const size_t expected_ref = spec->args[0].type.ref;
+        const size_t actual_ref = member->lhs->type.ref;
+
+        LLVMValueRef value = lhs;
+        if (actual_ref < expected_ref) {
+            value = undo_load(value);
+        } else if (actual_ref > expected_ref) {
+            for (size_t i = expected_ref; i + 1 < actual_ref; i++) {
+                value = LLVMBuildLoad2(c->llvm_builder, LLVMPointerTypeInContext(c->llvm_context, 0), value, "");
+            }
+            value = LLVMBuildLoad2(c->llvm_builder, member->lhs->type.llvm, value, "");
+        }
+
+        member->method_receiver_llvm = value;
+        return compile_fn(c, member->method);
+    }
+
     if (member->is_swizzle) {
         LLVMValueRef result = NULL;
         LLVMTypeRef  i32_type = LLVMInt32TypeInContext(c->llvm_context);
@@ -1893,28 +1915,6 @@ LLVMValueRef compile_expr_member(Compiler *c, Node_Member *member, bool ref) {
         LLVMValueRef indices[] = {LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), member->trait_method, true)};
         return LLVMBuildLoad2(
             c->llvm_builder, ptr_type, LLVMBuildGEP2(c->llvm_builder, ptr_type, impl, indices, len(indices), ""), "");
-    }
-
-    if (member->method) {
-        assert(member->method->node.type.kind == TYPE_FN);
-        const Type_Fn *spec = member->method->node.type.spec.fn;
-
-        assert(spec->args_count);
-        const size_t expected_ref = spec->args[0].type.ref;
-        const size_t actual_ref = member->lhs->type.ref;
-
-        LLVMValueRef value = lhs;
-        if (actual_ref < expected_ref) {
-            value = undo_load(value);
-        } else if (actual_ref > expected_ref) {
-            for (size_t i = expected_ref; i + 1 < actual_ref; i++) {
-                value = LLVMBuildLoad2(c->llvm_builder, LLVMPointerTypeInContext(c->llvm_context, 0), value, "");
-            }
-            value = LLVMBuildLoad2(c->llvm_builder, member->lhs->type.llvm, value, "");
-        }
-
-        member->method_receiver_llvm = value;
-        return compile_fn(c, member->method);
     }
 
     if (member->rhs) {

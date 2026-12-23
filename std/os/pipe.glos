@@ -24,9 +24,28 @@ write :: (this: Pipe, bytes: []u8) -> s64, error {
     return s64(n), null
 }
 
+flush :: (this: Pipe) -> error {
+    if this == null {
+        C.Errno.EBADF?
+    }
+
+    if C.fflush(&C.FILE(this)) != 0 {
+        return C.get_errno()
+    }
+    return null
+}
+
 close :: inline (this: &Pipe) {
     if *this != null {
         C.fclose(&C.FILE(*this))
         *this = null
     }
+}
+
+eof :: (this: Pipe) -> bool {
+    if this == null {
+        return true
+    }
+
+    return C.feof(&C.FILE(this)) != 0
 }

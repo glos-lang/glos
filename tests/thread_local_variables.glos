@@ -2,11 +2,11 @@
 #thread b: s32
 
 main :: () {
-    t1 := thread.new(worker, rawptr(1))!
+    t1 := os.new_thread(worker, rawptr(1))!
     t1.join()!
 
-    t2 := thread.new(worker, rawptr(2))!
-    t1.join()!
+    t2 := os.new_thread(worker, rawptr(2))!
+    t2.join()!
 
     println("Thread main: a = \{a}, b = \{b}")
 }
@@ -17,4 +17,4 @@ worker :: (arg: rawptr) {
     println("Thread #\{s64(arg)}: a = \{a}, b = \{b}")
 }
 
-thread :: #import "thread"
+os :: #import "os"

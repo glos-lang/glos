@@ -93,6 +93,36 @@ time_t :: s64
         size:  [56]u8
         align: s64
     }
+
+    pthread_mutex_t :: union 'C' {
+        data:  pthread_mutex_s
+        size:  [40]u8
+        align: s64
+    }
+
+    pthread_mutex_s :: struct {
+        lock:    s32
+        count:   u32
+        owner:   s32
+
+        nusers:  u32
+
+        kind:    s32
+
+        spins:   s16
+        elision: s16
+        list:    pthread_internal_list
+    }
+
+    pthread_internal_list :: struct {
+        prev: &pthread_internal_list
+        next: &pthread_internal_list
+    }
+
+    pthread_mutexattr_t :: union 'C' {
+        size:  [4]u8
+        align: s32
+    }
 }
 
 extern {
@@ -137,6 +167,11 @@ extern {
 
     pthread_create :: (newthread: &pthread_t, attr: &pthread_attr_t, start_routine: ((arg: rawptr) -> rawptr), arg: rawptr) -> C.int
     pthread_join :: (thread: pthread_t, retval: &rawptr) -> C.int
+
+    pthread_mutex_init :: (mutex: &pthread_mutex_t, mutexattr: &pthread_mutexattr_t) -> C.int
+    pthread_mutex_destroy :: (mutex: &pthread_mutex_t) -> C.int
+    pthread_mutex_lock :: (mutex: &pthread_mutex_t) -> C.int
+    pthread_mutex_unlock :: (mutex: &pthread_mutex_t) -> C.int
 }
 
 C :: #import "C"

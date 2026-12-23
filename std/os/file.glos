@@ -1,5 +1,9 @@
 File :: distinct rawptr
 
+File_Error :: enum error {
+    EOF "End of file"
+}
+
 open_file :: (path: string, flags := Open_Flag.RDONLY | Open_Flag.TEXT, perm := u32(0o666)) -> File, error {
     path := path.to_temp_cstring()?
     defer temporary_allocator.rewind(rawptr(path))

@@ -1,0 +1,62 @@
+#if PLATFORM == .WINDOWS {
+    Mutex :: distinct win.HANDLE
+} else {
+    Mutex :: distinct posix.pthread_mutex_t
+}
+
+new_mutex :: () -> Mutex, error {
+    #if PLATFORM == .WINDOWS {
+        mutex := win.CreateMutexW(null, win.FALSE, null)
+        if mutex == null {
+            win.get_error()?
+        }
+        return Mutex(mutex), null
+    } else {
+        mutex: posix.pthread_mutex_t
+        if posix.pthread_mutex_init(&mutex, null) != 0 {
+            C.get_errno()?
+        }
+        return Mutex(mutex), null
+    }
+}
+
+lock :: (this: &Mutex) -> error {
+    #if PLATFORM == .WINDOWS {
+        if win.WaitForSingleObject(rawptr(*this), 0xFFFFFFFF) == win.WAIT_FAILED {
+            return win.get_error()
+        }
+    } else {
+        if posix.pthread_mutex_lock(&posix.pthread_mutex_t(this)) != 0 {
+            return C.get_errno()
+        }
+    }
+    return null
+}
+
+unlock :: (this: &Mutex) -> error {
+    #if PLATFORM == .WINDOWS {
+        if !bool(win.ReleaseMutex(rawptr(*this))) {
+            return win.get_error()
+        }
+    } else {
+        if posix.pthread_mutex_unlock(&posix.pthread_mutex_t(this)) != 0 {
+            return C.get_errno()
+        }
+    }
+    return null
+}
+
+free :: (this: &Mutex) -> error {
+    #if PLATFORM == .WINDOWS {
+        if !bool(win.CloseHandle(rawptr(*this))) {
+            return win.get_error()
+        }
+    } else {
+        if posix.pthread_mutex_destroy(&posix.pthread_mutex_t(this)) != 0 {
+            return C.get_errno()
+        }
+    }
+
+    mem.zero(this)
+    return null
+}

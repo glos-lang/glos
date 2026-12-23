@@ -1,0 +1,24 @@
+mutex:   os.Mutex
+counter: s64
+
+main :: () {
+    mutex = os.new_mutex()!
+    defer mutex.free()
+
+    t1 := os.new_thread(worker, null)!
+    t2 := os.new_thread(worker, null)!
+    t1.join()!
+    t2.join()!
+
+    println(counter)
+}
+
+worker :: (_: rawptr) {
+    for range 100000 {
+        mutex.lock()!
+        defer mutex.unlock()!
+        counter += 1
+    }
+}
+
+os :: #import "os"

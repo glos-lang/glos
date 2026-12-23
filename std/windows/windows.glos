@@ -173,6 +173,9 @@ extern {
         dwCreationFlags: DWORD,
         lpThreadId: LPDWORD
     ) -> HANDLE
+
+    CreateMutexW :: (lpMutexAttributes: LPSECURITY_ATTRIBUTES, bInitialOwner: BOOL, lpName: LPCWSTR) -> HANDLE
+    ReleaseMutex :: (hMutex: HANDLE) -> BOOL
 }
 
 C :: #import "C"
