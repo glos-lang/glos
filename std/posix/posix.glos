@@ -86,6 +86,16 @@ time_t :: s64
         sig:    s64
         opaque: [56]u8
     }
+
+    pthread_mutex_t :: struct {
+        sig:    s64
+        opaque: [56]u8
+    }
+
+    pthread_mutexattr_t :: struct {
+        sig:    s64
+        opaque: [8]u8
+    }
 } else {
     pthread_t :: distinct u64
 
