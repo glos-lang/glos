@@ -53,12 +53,16 @@ static void put_scalar_type_into_qword(Compiler *c, QWords *words, LLVMTypeRef t
         break;
 
     case LLVMDoubleTypeKind:
-        assert(!*dst);
-        *dst = type;
+        if (*dst) {
+            if (LLVMGetTypeKind(*dst) != LLVMFloatTypeKind && LLVMGetTypeKind(*dst) != LLVMDoubleTypeKind) {
+                *dst = LLVMInt64TypeInContext(c->llvm_context);
+            }
+        } else {
+            *dst = type;
+        }
         break;
 
     case LLVMPointerTypeKind:
-        assert(!*dst);
         *dst = type;
         break;
 

@@ -247,11 +247,10 @@ static void compile_type_info_variant(Compiler *c, Type_Info_Compiler *tic) {
                 c, LLVMPointerTypeInContext(c->llvm_context, 0), variants, spec->variants_count);
 
             if (names) {
-                union_fields[union_fields_iota++] = create_const_slice_from_memory(
-                    c, LLVMPointerTypeInContext(c->llvm_context, 0), names, spec->variants_count);
-            } else {
                 union_fields[union_fields_iota++] =
-                    create_const_slice_from_memory(c, LLVMPointerTypeInContext(c->llvm_context, 0), names, 0);
+                    create_const_slice_from_memory(c, c->llvm_slice_type, names, spec->variants_count);
+            } else {
+                union_fields[union_fields_iota++] = create_const_slice_from_memory(c, c->llvm_slice_type, names, 0);
             }
 
             union_fields[union_fields_iota++] =

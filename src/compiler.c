@@ -245,7 +245,7 @@ void compiler_build(Compiler *c, const char *output_path) {
     const char *object_path = temp_replace_suffix(output_path, EXE_FILE_EXTENSION, OBJ_FILE_EXTENSION);
     temporary_files_push(object_path);
     {
-        // LLVMPrintModuleToFile(c->llvm_module, "module.log", NULL);
+        // LLVMPrintModuleToFile(c->llvm_module, "main.ll", NULL);
         char *error = NULL;
         // if (LLVMVerifyModule(c->llvm_module, LLVMReturnStatusAction, &error)) {
         //     error_standalone(EK_ERROR, "%s", error);

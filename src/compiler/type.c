@@ -103,7 +103,7 @@ LLVMTypeRef compile_type(Compiler *c, Type *type) {
 
             if (spec->definition->is_c_union) {
                 if (largest_type) {
-                    spec->llvm = largest_type;
+                    spec->llvm = LLVMArrayType(LLVMInt8TypeInContext(c->llvm_context), spec->variants_size_max);
                 } else {
                     spec->llvm = LLVMStructTypeInContext(c->llvm_context, NULL, 0, false);
                 }
@@ -448,26 +448,27 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
             LLVMMetadataRef *fields_data = fields;
             size_t           fields_count = len(fields);
 
-            spec->debug = LLVMDIBuilderCreateReplaceableCompositeType(
-                c->llvm_debug_builder,
-                DW_TAG_structure_type,
-                name.data,
-                name.count,
-                scope_metadata,
-                file_metadata,
-                spec->definition->node.token.pos.row + 1,
-                0,
-                0,
-                0,
-                0,
-                NULL,
-                0);
+            LLVMMetadataRef real = NULL;
 
             // Case
             if (spec->definition->is_c_union) {
-                fields_data++;
-                fields_count--;
+                spec->debug = scope_metadata;
             } else {
+                spec->debug = LLVMDIBuilderCreateReplaceableCompositeType(
+                    c->llvm_debug_builder,
+                    DW_TAG_structure_type,
+                    name.data,
+                    name.count,
+                    scope_metadata,
+                    file_metadata,
+                    spec->definition->node.token.pos.row + 1,
+                    0,
+                    0,
+                    0,
+                    0,
+                    NULL,
+                    0);
+
                 Type            case_type = {.kind = TYPE_S64};
                 LLVMMetadataRef case_type_metadata = get_debug_for_type(c, &case_type);
 
@@ -524,7 +525,7 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                         get_debug_for_type(c, &it->type));
                 }
 
-                LLVMMetadataRef real = LLVMDIBuilderCreateUnionType(
+                real = LLVMDIBuilderCreateUnionType(
                     c->llvm_debug_builder,
                     spec->debug,
                     "",
@@ -541,39 +542,43 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                     0);
 
                 LLVMMetadataReplaceAllUsesWith(forward, real);
-                fields[1] = LLVMDIBuilderCreateMemberType(
-                    c->llvm_debug_builder,
-                    spec->debug,
-                    "",
-                    0,
-                    file_metadata,
-                    spec->definition->node.token.pos.row + 1,
-                    spec->variants_size_max * 8,
-                    spec->variants_align_max * 8,
-                    64,
-                    0,
-                    real);
+                if (!spec->definition->is_c_union) {
+                    fields[1] = LLVMDIBuilderCreateMemberType(
+                        c->llvm_debug_builder,
+                        spec->debug,
+                        "",
+                        0,
+                        file_metadata,
+                        spec->definition->node.token.pos.row + 1,
+                        spec->variants_size_max * 8,
+                        spec->variants_align_max * 8,
+                        64,
+                        0,
+                        real);
+                }
             }
 
-            LLVMMetadataRef real = LLVMDIBuilderCreateStructType(
-                c->llvm_debug_builder,
-                scope_metadata,
-                name.data,
-                name.count,
-                file_metadata,
-                spec->definition->node.token.pos.row + 1,
-                LLVMABISizeOfType(c->llvm_target_data, spec->llvm) * 8,
-                LLVMABIAlignmentOfType(c->llvm_target_data, spec->llvm) * 8,
-                0,
-                NULL,
-                fields_data,
-                fields_count,
-                0,
-                NULL,
-                "",
-                0);
+            if (!spec->definition->is_c_union) {
+                real = LLVMDIBuilderCreateStructType(
+                    c->llvm_debug_builder,
+                    scope_metadata,
+                    name.data,
+                    name.count,
+                    file_metadata,
+                    spec->definition->node.token.pos.row + 1,
+                    LLVMABISizeOfType(c->llvm_target_data, spec->llvm) * 8,
+                    LLVMABIAlignmentOfType(c->llvm_target_data, spec->llvm) * 8,
+                    0,
+                    NULL,
+                    fields_data,
+                    fields_count,
+                    0,
+                    NULL,
+                    "",
+                    0);
+                LLVMMetadataReplaceAllUsesWith(spec->debug, real);
+            }
 
-            LLVMMetadataReplaceAllUsesWith(spec->debug, real);
             if (spec->definition->defined_as) {
                 real = LLVMDIBuilderCreateTypedef(
                     c->llvm_debug_builder,
