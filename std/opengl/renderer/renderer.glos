@@ -49,21 +49,30 @@ end :: (location := #caller_location) {
     gl.BindBuffer(gl.ARRAY_BUFFER, r_vbo)
     gl.BufferSubData(gl.ARRAY_BUFFER, 0, r_vertices.count * sizeof(r_vertices[0]), rawptr(r_vertices.data))
     gl.BindVertexArray(r_vao)
-    gl.UseProgram(r_shader)
     gl.UniformMatrix4fv(r_projection, 1, false, ortho.data)
     gl.DrawArrays(gl.TRIANGLES, 0, s32(r_vertices.count))
 
     r_vertices.count = 0
 }
 
+flush :: end
+
 use_color_shader :: inline () {
-    if r_shader != r_color_shader then end()
+    if r_shader != r_color_shader {
+        end()
+        gl.UseProgram(r_color_shader)
+    }
+
     r_shader     = r_color_shader
     r_projection = r_color_projection
 }
 
 use_texture_shader :: inline (texture: Texture) {
-    if r_shader != r_texture_shader || r_texture.id != texture.id then end()
+    if r_shader != r_texture_shader || r_texture.id != texture.id {
+        end()
+        gl.UseProgram(r_texture_shader)
+    }
+
     r_shader     = r_texture_shader
     r_texture    = texture
     r_projection = r_texture_projection

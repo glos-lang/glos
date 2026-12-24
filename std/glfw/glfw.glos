@@ -1882,7 +1882,7 @@ extern {
      *  @ingroup window
      */
     #link "glfwSetWindowShouldClose"
-    SetWindowShouldClose :: (window: &Window, value: int)
+    SetWindowShouldClose :: (window: &Window, value: bool)
 
     /*! @brief Returns the title of the specified window.
      *
