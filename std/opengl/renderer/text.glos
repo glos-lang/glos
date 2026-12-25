@@ -77,17 +77,24 @@ load_font_from_memory :: (bytes: []u8, allocator := default_allocator, bytes_own
     font.is_color = bool(face.face_flags & .COLOR)
     font.allocator = allocator
     font.bytes_owned = bytes_owned
-    return mem.clone(font)
+    return mem.clone(font, allocator = allocator)
 }
 
-add_fallback :: (this: &Font, fallback: &Font) {
-    for this != null {
+add_fallback :: (this: &Font, fallback: &Font) -> error {
+    if fallback == null {
+        return null
+    }
+
+    for this != null && this != fallback {
         if this.fallback == null {
-            this.fallback = fallback
-            return
+            this.fallback = mem.clone(*fallback, allocator = fallback.allocator)?
+            this.fallback.bytes_owned = false
+            return null
         }
         this = this.fallback
     }
+
+    return null
 }
 
 free :: (this: &&Font) {
@@ -99,7 +106,12 @@ free :: (this: &&Font) {
         if font.bytes_owned {
             mem.free(font.bytes.data, allocator = font.allocator)
         }
-        mem.free(font, allocator = font.allocator)
+
+        for f := font; f != null {
+            fallback := f.fallback
+            mem.free(f, f.allocator)
+            f = fallback
+        }
         mem.zero(this)
     }
 }
