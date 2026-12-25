@@ -67,6 +67,22 @@ main :: () {
         wprintln(&sb, "}")
     }
 
+    for deferred.count != 0 {
+        it := deferred[deferred.count - 1]; deferred.count -= 1
+        emit_node(it, {}, null)
+    }
+
+    for name, label := range empties {
+        if label == "" {
+            continue
+        }
+
+        if sb.count != 0 {
+            wprintln(&sb)
+        }
+        wprintln(&sb, "\{name} :: \{label} {}")
+    }
+
     w, err := os.create_file(output)
     if err != null {
         eprintln("Error: Could not create file '\{output}'")
@@ -88,6 +104,9 @@ funcs:   map[string]struct {}
 aliases: map[string]struct {}
 decay:   bool
 
+empties:  map[string]string
+deferred: [..]CXCursor
+
 is_keyword :: (name: string) -> bool {
     for _, keyword := range keywords {
         if name == keyword {
@@ -105,7 +124,7 @@ is_keyword :: (name: string) -> bool {
     }
 }
 
-emit_node :: (c: CXCursor, parent: CXCursor, data: rawptr) -> CXChildVisitResult {
+emit_node :: (c: CXCursor, _: CXCursor, data: rawptr) -> CXChildVisitResult {
     if !bool(clang_Location_isFromMainFile(clang_getCursorLocation(c))) {
         return .Continue
     }
@@ -360,7 +379,7 @@ emit_enum :: (c: CXCursor, name := "") {
         is_signed = underlying.is_signed()
     }
 
-    clang_visitChildren(c, (c: CXCursor, parent: CXCursor, data: rawptr) -> CXChildVisitResult {
+    clang_visitChildren(c, (c: CXCursor, _: CXCursor, data: rawptr) -> CXChildVisitResult {
         if clang_getCursorKind(c) == .EnumConstantDecl {
             data := &Data(data)
 
@@ -402,15 +421,20 @@ emit_union :: (c: CXCursor, name := "") {
         }
     }
 
+    begin := sb.count
     if name == "" {
-        wprint(&sb, "\{clang_getCursorSpelling(c)} :: union 'C' {")
+        temp := clang_getCursorSpelling(c)
+        defer clang_disposeString(temp)
+        name = string(clang_getCString(temp)).clone()!
     } else {
-        wprint(&sb, "\{name} :: union 'C' {")
+        name = name.clone()!
     }
+    wprint(&sb, "\{name} :: union 'C' {")
 
     empty := true
-    clang_visitChildren(c, (c: CXCursor, parent: CXCursor, data: rawptr) -> CXChildVisitResult {
-        if clang_getCursorKind(c) == .FieldDecl {
+    clang_visitChildren(c, (c: CXCursor, _: CXCursor, data: rawptr) -> CXChildVisitResult {
+        if clang_getCursorKind(c) == {
+        case .FieldDecl
             if bool(clang_Cursor_isBitField(c)) {
                 todo("Glos does not support C bitfields")
             }
@@ -430,6 +454,11 @@ emit_union :: (c: CXCursor, name := "") {
 
             wprint(&sb, ": \{clang_getCursorType(c)}")
             *(&bool)(data) = false
+
+        case .UnionDecl, .StructDecl
+            deferred.push(c)
+
+        case
         }
         return .Continue
     }, rawptr(&empty))
@@ -438,12 +467,16 @@ emit_union :: (c: CXCursor, name := "") {
         wprintln(&sb)
     }
     wprintln(&sb, "}")
+
+    if empty {
+        sb.count = begin
+        empties[name] = "union 'C'"
+    } else {
+        empties[name] = ""
+    }
 }
 
 emit_struct :: (c: CXCursor, name := "") {
-    // TODO: Opaque structures are currently being generated as `struct {}`
-    // since Glos has no support for them yet.
-
     if c.is_anon() {
         if anon := anons.get(c); anon != null {
             name = *anon
@@ -453,15 +486,20 @@ emit_struct :: (c: CXCursor, name := "") {
         }
     }
 
+    begin := sb.count
     if name == "" {
-        wprint(&sb, "\{clang_getCursorSpelling(c)} :: struct {")
+        temp := clang_getCursorSpelling(c)
+        defer clang_disposeString(temp)
+        name = string(clang_getCString(temp)).clone()!
     } else {
-        wprint(&sb, "\{name} :: struct {")
+        name = name.clone()!
     }
+    wprint(&sb, "\{name} :: struct {")
 
     empty := true
-    clang_visitChildren(c, (c: CXCursor, parent: CXCursor, data: rawptr) -> CXChildVisitResult {
-        if clang_getCursorKind(c) == .FieldDecl {
+    clang_visitChildren(c, (c: CXCursor, _: CXCursor, data: rawptr) -> CXChildVisitResult {
+        if clang_getCursorKind(c) == {
+        case .FieldDecl
             if bool(clang_Cursor_isBitField(c)) {
                 todo("Glos does not support C bitfields")
             }
@@ -481,6 +519,11 @@ emit_struct :: (c: CXCursor, name := "") {
 
             wprint(&sb, ": \{clang_getCursorType(c)}")
             *(&bool)(data) = false
+
+        case .UnionDecl, .StructDecl
+            deferred.push(c)
+
+        case
         }
         return .Continue
     }, rawptr(&empty))
@@ -489,6 +532,13 @@ emit_struct :: (c: CXCursor, name := "") {
         wprintln(&sb)
     }
     wprintln(&sb, "}")
+
+    if empty {
+        sb.count = begin
+        empties[name] = "struct"
+    } else {
+        empties[name] = ""
+    }
 }
 
 emit_comment :: (c: CXCursor, sb: &strings.Builder, newline: bool, indent: bool) {
@@ -544,7 +594,7 @@ Function_Type :: struct {
             data := Data {n = i}
 
             if !bool(clang_Cursor_isNull(c)) && c.kind != .NoDeclFound {
-                clang_visitChildren(c, (c: CXCursor, parent: CXCursor, data: rawptr) -> CXChildVisitResult {
+                clang_visitChildren(c, (c: CXCursor, _: CXCursor, data: rawptr) -> CXChildVisitResult {
                     data := (&Data)(data)
                     if clang_getCursorKind(c) == .ParmDecl {
                         if data.iota == data.n {
