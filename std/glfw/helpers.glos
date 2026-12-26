@@ -48,7 +48,7 @@ open_window :: (
         WindowHint(hint[0], hint[1])
     }
 
-    window := CreateWindow(int(width), int(height), "Menu", monitor, share)
+    window := CreateWindow(int(width), int(height), title, monitor, share)
     if window == null {
         return window
     }
