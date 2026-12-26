@@ -22,10 +22,21 @@ load_texture_from_file :: (path: string) -> Texture, error {
     }
     defer stbi.image_free(data)
 
-    return load_texture_from_memory(data, s64(width), s64(height), s64(channels)), null
+    return load_texture_from_memory_raw(data, s64(width), s64(height), s64(channels)), null
 }
 
-load_texture_from_memory :: (data: rawptr, width: s64, height: s64, channels: s64) -> Texture {
+load_texture_from_memory :: (bytes: []u8) -> Texture, error {
+    width, height, channels: C.int
+    data := rawptr(stbi.load_from_memory(bytes.data, C.int(bytes.count), &width, &height, &channels, 0))
+    if data == null {
+        C.get_errno()?
+    }
+    defer stbi.image_free(data)
+
+    return load_texture_from_memory_raw(data, s64(width), s64(height), s64(channels)), null
+}
+
+load_texture_from_memory_raw :: (data: rawptr, width: s64, height: s64, channels: s64) -> Texture {
     texture: u32
     gl.GenTextures(1, &texture)
     gl.BindTexture(gl.TEXTURE_2D, texture)
