@@ -66,9 +66,18 @@ main :: () {
 
         for _, it := range glfw.immediate_events {
             // The immediate events API is much more convenient compared to the callback model of GLFW.
-            if it == glfw.Event_Window_Size {
+            if it == {
+            case glfw.Event_Window_Size
                 width  = it.width
                 height = it.height
+
+            case glfw.Event_Window_Close
+                // Since we are using the immediate API, window closing must be done manually.
+                //
+                // This allows the application to intercept the quit event and do "Save/Don't Save" prompts if necessary.
+                glfw.SetWindowShouldClose(window, true)
+
+            case
             }
         }
 

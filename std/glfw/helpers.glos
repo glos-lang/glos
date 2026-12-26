@@ -6,8 +6,7 @@ open_window :: (
     init_hints := [][2]int {}, window_hints := [][2]int {},
     opengl_version_major := 3, opengl_version_minor := 3,
     use_x11_on_linux := true,
-    use_immediate_events := false,
-    immediate_events_close_window_manually := false
+    use_immediate_events := false
 ) -> &Window {
     title := title.to_temp_cstring()!
     defer temporary_allocator.rewind(rawptr(title))
@@ -67,16 +66,10 @@ open_window :: (
             immediate_events.push(Event_Window_Size {window, width, height})
         })
 
-        if immediate_events_close_window_manually {
-            SetWindowCloseCallback(window, (window: &Window) {
-                SetWindowShouldClose(window, false)
-                immediate_events.push(Event_Window_Close {window})
-            })
-        } else {
-            SetWindowCloseCallback(window, (window: &Window) {
-                immediate_events.push(Event_Window_Close {window})
-            })
-        }
+        SetWindowCloseCallback(window, (window: &Window) {
+            SetWindowShouldClose(window, false)
+            immediate_events.push(Event_Window_Close {window})
+        })
 
         SetWindowRefreshCallback(window, (window: &Window) {
             immediate_events.push(Event_Window_Refresh {window})
