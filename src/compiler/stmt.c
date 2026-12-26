@@ -498,8 +498,9 @@ void compile_stmt_for(Compiler *c, Node_For *forr) {
                 size_t     iota = 0;
                 Node_Atom *it = NULL;
                 while ((it = (Node_Atom *) node_iter((Node *) it, define->name))) {
-                    assert(!it->definition_spec->llvm);
-                    compile_var_def(c, it);
+                    if (!it->definition_spec->llvm) {
+                        compile_var_def(c, it);
+                    }
                     assignees[iota].value = it->definition_spec->llvm;
                     iota++;
                 }
