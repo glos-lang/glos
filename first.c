@@ -764,6 +764,9 @@ static bool test_info_diff(Test_Info expected, Test_Info actual, const char *nam
 
 typedef struct {
     const char *name;
+    size_t      index;
+    size_t      total;
+    int         total_digits;
 
     bool        record_exists;
     const char *record_path;
@@ -845,7 +848,7 @@ static void tests_flush(
                             cmd_wait(it->proc);
                         };
 
-                        fprintf(stderr, "Replaying %s\n", it->name);
+                        fprintf(stderr, "[%0*zu/%zu] Replaying %s\n", it->total_digits, it->index, it->total, it->name);
                         test_prepare_cmd(*it, cmd, optimization_level);
                         it->proc = cmd_run_async(cmd, (Cmd_Stdio) {.out = &it->pout, .err = &it->perr});
                     }
@@ -947,6 +950,15 @@ static void build_test_library(Cmd *cmd, const char *library_path, const char *s
     arena_reset(&temp_arena, object_path);
 }
 
+static int count_digits(int n) {
+    int count = 0;
+    do {
+        n /= 10;
+        count++;
+    } while (n != 0);
+    return count;
+}
+
 static void run_tests(Cmd *cmd, size_t nprocs, bool interactive, const char *optimization_level) {
     Tests       tests = {0};
     const char *temp_save = arena_alloc(&temp_arena, 0);
@@ -965,8 +977,17 @@ static void run_tests(Cmd *cmd, size_t nprocs, bool interactive, const char *opt
         exit(1);
     }
 
+    size_t total = 0;
+    for (SV sv = contents; sv.count != 0;) {
+        if (sv_trim(sv_split(sv_split_mut(&sv, '\n'), '#'), ' ').count == 0) {
+            continue;
+        }
+        total++;
+    }
+    const size_t total_digits = count_digits(total);
+
     const void *arena_save = arena_alloc(&default_arena, 0);
-    while (contents.count) {
+    for (size_t index = 0; contents.count;) {
         SV line = sv_trim(sv_split(sv_split_mut(&contents, '\n'), '#'), ' ');
         if (line.count == 0) {
             continue;
@@ -974,6 +995,9 @@ static void run_tests(Cmd *cmd, size_t nprocs, bool interactive, const char *opt
 
         Test test = {0};
         test.name = arena_sv_to_cstr(&temp_arena, line);
+        test.index = ++index;
+        test.total = total;
+        test.total_digits = total_digits;
         test_prepare_cmd(test, cmd, optimization_level);
 
         const char *record_path = temp_replace_suffix(test.name, ".glos", ".bin");
@@ -1002,9 +1026,9 @@ static void run_tests(Cmd *cmd, size_t nprocs, bool interactive, const char *opt
                 }
             }
 
-            fprintf(stderr, "Replaying");
+            fprintf(stderr, "[%0*zu/%zu] Replaying", test.total_digits, test.index, test.total);
         } else {
-            fprintf(stderr, "Recording");
+            fprintf(stderr, "[%0*zu/%zu] Recording", test.total_digits, test.index, test.total);
         }
 
         fprintf(stderr, " %s\n", cmd->data[2]);
