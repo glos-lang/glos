@@ -151,7 +151,7 @@ void compiler_build(Compiler *c, const char *output_path) {
 
     c->llvm_attribute_sret = LLVMGetEnumAttributeKindForName("sret", strlen("sret"));
     c->llvm_attribute_byval = LLVMGetEnumAttributeKindForName("byval", strlen("byval"));
-    c->llvm_attribute_alwaysinline = LLVMGetEnumAttributeKindForName("alwaysinline", strlen("alwaysinline"));
+    c->llvm_attribute_inlinehint = LLVMGetEnumAttributeKindForName("inlinehint", strlen("inlinehint"));
 
     c->llvm_debug_builder = LLVMCreateDIBuilder(c->llvm_module);
 

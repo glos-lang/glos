@@ -178,7 +178,7 @@ typedef struct {
 
     unsigned int llvm_attribute_sret;
     unsigned int llvm_attribute_byval;
-    unsigned int llvm_attribute_alwaysinline;
+    unsigned int llvm_attribute_inlinehint;
 
     LLVMBasicBlockRef llvm_loop_break;
     LLVMBasicBlockRef llvm_loop_continue;

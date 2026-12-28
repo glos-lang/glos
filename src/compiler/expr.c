@@ -275,8 +275,8 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
         fn->llvm = LLVMAddFunction(c->llvm_module, link_as.data, fn->node.type.llvm);
 
         if (fn->is_inline) {
-            LLVMAttributeRef alwaysinline = LLVMCreateEnumAttribute(c->llvm_context, c->llvm_attribute_alwaysinline, 0);
-            LLVMAddAttributeAtIndex(fn->llvm, LLVMAttributeFunctionIndex, alwaysinline);
+            LLVMAttributeRef inlinehint = LLVMCreateEnumAttribute(c->llvm_context, c->llvm_attribute_inlinehint, 0);
+            LLVMAddAttributeAtIndex(fn->llvm, LLVMAttributeFunctionIndex, inlinehint);
         }
 
         c->llvm_fn = fn->llvm;
