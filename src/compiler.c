@@ -121,10 +121,10 @@ size_t compile_sizeof(Compiler *c, Type *type) {
     }
 
     compile_type(c, type);
-    if (!LLVMTypeIsSized(type->llvm)) {
+    if (!LLVMTypeIsSized(compile_type(c, type))) {
         return 0;
     }
-    return LLVMABISizeOfType(c->llvm_target_data, type->llvm);
+    return LLVMABISizeOfType(c->llvm_target_data, compile_type(c, type));
 }
 
 size_t compile_offsetof(Compiler *c, Type *type, size_t index) {
@@ -137,22 +137,9 @@ size_t compile_offsetof(Compiler *c, Type *type, size_t index) {
     return type->spec.structt->fields[index].offset;
 }
 
-void compiler_build(Compiler *c, const char *output_path) {
-    const void *checkpoint = arena_alloc(&temp_arena, 0);
-
-    assert(c->cmd);
-    assert(c->modules);
-    assert(c->main_fn);
-
-    if (!c->llvm_context) {
-        compiler_init_llvm_target_data(c);
-    }
+// Debug info builder, compile unit and module flags. Every module needs its own
+static void worker_init_module(Compiler *c) {
     c->llvm_builder = LLVMCreateBuilderInContext(c->llvm_context);
-
-    c->llvm_attribute_sret = LLVMGetEnumAttributeKindForName("sret", strlen("sret"));
-    c->llvm_attribute_byval = LLVMGetEnumAttributeKindForName("byval", strlen("byval"));
-    c->llvm_attribute_inlinehint = LLVMGetEnumAttributeKindForName("inlinehint", strlen("inlinehint"));
-
     c->llvm_debug_builder = LLVMCreateDIBuilder(c->llvm_module);
 
     c->llvm_debug_compile_unit = LLVMDIBuilderCreateCompileUnit(
@@ -177,74 +164,72 @@ void compiler_build(Compiler *c, const char *output_path) {
         0);
 
 #ifdef PLATFORM_X86_64_WINDOWS
-    {
-        LLVMTypeRef i32 = LLVMInt32TypeInContext(c->llvm_context);
+    LLVMTypeRef i32 = LLVMInt32TypeInContext(c->llvm_context);
 
-        LLVMAddModuleFlag(
-            c->llvm_module, LLVMModuleFlagBehaviorWarning, "CodeView", 8, LLVMValueAsMetadata(LLVMConstInt(i32, 1, 0)));
+    LLVMAddModuleFlag(
+        c->llvm_module, LLVMModuleFlagBehaviorWarning, "CodeView", 8, LLVMValueAsMetadata(LLVMConstInt(i32, 1, 0)));
 
-        LLVMAddModuleFlag(
-            c->llvm_module,
-            LLVMModuleFlagBehaviorWarning,
-            "Debug Info Version",
-            18,
-            LLVMValueAsMetadata(LLVMConstInt(i32, LLVMDebugMetadataVersion(), 0)));
-
-        if (c->run) {
-            temporary_files_push(temp_replace_suffix(output_path, EXE_FILE_EXTENSION, ".pdb"));
-        }
-    }
+    LLVMAddModuleFlag(
+        c->llvm_module,
+        LLVMModuleFlagBehaviorWarning,
+        "Debug Info Version",
+        18,
+        LLVMValueAsMetadata(LLVMConstInt(i32, LLVMDebugMetadataVersion(), 0)));
 #endif // PLATFORM_X86_64_WINDOWS
+}
 
-    compile_type(c, &c->hasher_type);
-    compile_type(c, &c->format_type);
-    compile_type(c, &c->type_info_type);
-    compile_type(c, &c->source_code_location_type);
+// Create a compiler with its own LLVM context and module. The results of the analysis are shared with
+// `program`, and must not be modified by the workers
+static void worker_init(Compiler *w, const Compiler *program, Codegen_Shared *shared) {
+    *w = *program;
+    w->program = program;
+    w->shared = shared;
 
-    if (c->error_enums_list.count) {
-        LLVMValueRef *enums = arena_alloc(&default_arena, c->error_enums_list.count * sizeof(*enums));
-        for (size_t i = 0; i < c->error_enums_list.count; i++) {
-            enums[i] = compile_type_info(c, &c->error_enums_list.data[i]->node.type);
-        }
+    w->llvm_context = NULL;
+    w->llvm_target_data = NULL;
+    w->llvm_strlen_fn_type = NULL;
+    w->llvm_strlen_fn_value = NULL;
 
-        LLVMValueRef slice = create_const_slice_from_memory(
-            c, LLVMPointerTypeInContext(c->llvm_context, 0), enums, c->error_enums_list.count);
+    memset(&w->llvm_values, 0, sizeof(w->llvm_values));
+    memset(&w->llvm_types, 0, sizeof(w->llvm_types));
+    memset(&w->llvm_debug_types, 0, sizeof(w->llvm_debug_types));
+    memset(&w->llvm_debug_files, 0, sizeof(w->llvm_debug_files));
+    memset(&w->type_info_cache, 0, sizeof(w->type_info_cache));
+    memset(&w->arg_values, 0, sizeof(w->arg_values));
+    memset(&w->group_values, 0, sizeof(w->group_values));
+    memset(&w->defers, 0, sizeof(w->defers));
+    memset(&w->inline_fns, 0, sizeof(w->inline_fns));
 
-        arena_reset(&default_arena, enums);
-        if (!c->error_enums_var->definition_spec->llvm) {
-            compile_var_def(c, c->error_enums_var);
-        }
-        LLVMSetInitializer(c->error_enums_var->definition_spec->llvm, slice);
+    compiler_init_llvm_target_data(w);
+    worker_init_module(w);
+}
+
+// Codegen temporarily modifies the AST of the body it is compiling. Inline functions are compiled once per
+// module, so only one thread at a time may be doing that
+static Mutex inline_lock = MUTEX_INIT;
+
+static void define_inline_fns(Compiler *c) {
+    // Defining one may append more
+    for (size_t i = 0; i < c->inline_fns.count; i++) {
+        mutex_lock(&inline_lock);
+        define_fn(c, c->inline_fns.data[i]);
+        mutex_unlock(&inline_lock);
     }
+    c->inline_fns.count = 0;
+}
 
-    perf_begin();
-    {
-        const Const_Value entry = get_const_definition_value(c, c->builtin_module, sv_from_cstr("runtime_entry"), NULL);
-        assert(entry.kind == CONST_VALUE_FN);
-        compile_fn(c, entry.as.fn);
-    }
-    perf_end("LLVM code generation");
+static void worker_emit_object(Compiler *c) {
+    LLVMDIBuilderFinalize(c->llvm_debug_builder);
+    LLVMDisposeDIBuilder(c->llvm_debug_builder);
 
-    perf_begin();
-    {
+    if (LLVMGetFirstFunction(c->llvm_module) || LLVMGetFirstGlobal(c->llvm_module)) {
         char passes[16];
         snprintf(passes, sizeof(passes), "default<O%d>", c->optimization_level);
 
         LLVMPassBuilderOptionsRef pass_builder_options = LLVMCreatePassBuilderOptions();
         LLVMRunPasses(c->llvm_module, passes, c->llvm_target_machine, pass_builder_options);
         LLVMDisposePassBuilderOptions(pass_builder_options);
-    }
-    perf_end("LLVM optimization");
 
-    perf_begin();
-    LLVMDIBuilderFinalize(c->llvm_debug_builder);
-    LLVMDisposeDIBuilder(c->llvm_debug_builder);
-    perf_end("LLVM debug info emission");
-
-    perf_begin();
-    const char *object_path = temp_replace_suffix(output_path, EXE_FILE_EXTENSION, OBJ_FILE_EXTENSION);
-    temporary_files_push(object_path);
-    {
         // LLVMPrintModuleToFile(c->llvm_module, "main.ll", NULL);
         char *error = NULL;
         // if (LLVMVerifyModule(c->llvm_module, LLVMReturnStatusAction, &error)) {
@@ -252,19 +237,154 @@ void compiler_build(Compiler *c, const char *output_path) {
         //     exit(1);
         // }
 
-        if (LLVMTargetMachineEmitToFile(c->llvm_target_machine, c->llvm_module, object_path, LLVMObjectFile, &error)) {
+        if (LLVMTargetMachineEmitToFile(
+                c->llvm_target_machine, c->llvm_module, c->object_path, LLVMObjectFile, &error)) {
             error_standalone(EK_ERROR, "%s", error);
             exit(1);
         }
-
-        LLVMDisposeTargetData(c->llvm_target_data);
-        LLVMDisposeTargetMachine(c->llvm_target_machine);
-
-        LLVMDisposeBuilder(c->llvm_builder);
-        LLVMDisposeModule(c->llvm_module);
-        LLVMContextDispose(c->llvm_context);
+    } else {
+        c->object_path = NULL; // This worker got nothing to do
     }
-    perf_end("LLVM -> object file");
+
+    LLVMDisposeTargetData(c->llvm_target_data);
+    LLVMDisposeTargetMachine(c->llvm_target_machine);
+    LLVMDisposeBuilder(c->llvm_builder);
+    LLVMDisposeModule(c->llvm_module);
+    LLVMContextDispose(c->llvm_context);
+}
+
+typedef struct {
+    Compiler compiler;
+    Thread   thread;
+    bool     is_first;
+} Worker;
+
+static void worker_main(void *arg) {
+    Worker   *worker = arg;
+    Compiler *c = &worker->compiler;
+
+    if (worker->is_first) {
+        // The setup done on the main thread may have asked for inline functions
+        define_inline_fns(c);
+        queue_done(c->shared);
+    }
+
+    Node_Fn *fn = NULL;
+    while (queue_pop(c->shared, &fn)) {
+        define_fn(c, fn);
+        define_inline_fns(c);
+        queue_done(c->shared);
+    }
+
+    worker_emit_object(c);
+
+    ht_free(&c->llvm_values);
+    ht_free(&c->llvm_types);
+    ht_free(&c->llvm_debug_types);
+    ht_free(&c->llvm_debug_files);
+    ht_free(&c->type_info_cache);
+    da_free(&c->arg_values);
+    da_free(&c->group_values);
+    da_free(&c->defers);
+    da_free(&c->inline_fns);
+    sb_free(&default_sb);
+    arena_free(&temp_arena);
+}
+
+// Matches the stack size of the main thread, the code generator is recursive
+#define CODEGEN_STACK_SIZE (64 * 1024 * 1024)
+
+void compiler_build(Compiler *c, const char *output_path) {
+    const void *checkpoint = arena_alloc(&temp_arena, 0);
+
+    assert(c->cmd);
+    assert(c->modules);
+    assert(c->main_fn);
+
+    if (!c->llvm_context) {
+        compiler_init_llvm_target_data(c);
+    }
+
+    c->llvm_attribute_sret = LLVMGetEnumAttributeKindForName("sret", strlen("sret"));
+    c->llvm_attribute_byval = LLVMGetEnumAttributeKindForName("byval", strlen("byval"));
+    c->llvm_attribute_inlinehint = LLVMGetEnumAttributeKindForName("inlinehint", strlen("inlinehint"));
+
+    // Separate modules cannot inline each other's functions, so optimized builds default to one module
+    size_t jobs = c->jobs;
+    if (!jobs) {
+        jobs = c->optimization_level <= O1 ? thread_hardware_count() : 1;
+    }
+
+#ifdef PLATFORM_X86_64_WINDOWS
+    if (c->run) {
+        temporary_files_push(temp_replace_suffix(output_path, EXE_FILE_EXTENSION, ".pdb"));
+    }
+#endif // PLATFORM_X86_64_WINDOWS
+
+    Codegen_Shared shared = {.lock = MUTEX_INIT, .changed = COND_INIT};
+    Worker        *workers = calloc(jobs, sizeof(*workers));
+    for (size_t i = 0; i < jobs; i++) {
+        Compiler *w = &workers[i].compiler;
+        worker_init(w, c, &shared);
+
+        const char *suffix = arena_sprintf(&default_arena, ".%zu" OBJ_FILE_EXTENSION, i);
+        w->object_path = temp_replace_suffix(output_path, EXE_FILE_EXTENSION, suffix);
+        temporary_files_push(w->object_path);
+    }
+
+    perf_begin();
+    {
+        Compiler *first = &workers[0].compiler;
+        workers[0].is_first = true;
+        shared.pending++; // Released by the first worker once it has finished the setup
+
+        if (c->error_enums_list.count) {
+            compile_var_def(first, c->error_enums_var);
+
+            LLVMValueRef *enums = arena_alloc(&default_arena, c->error_enums_list.count * sizeof(*enums));
+            for (size_t i = 0; i < c->error_enums_list.count; i++) {
+                enums[i] = compile_type_info(first, &c->error_enums_list.data[i]->node.type);
+            }
+
+            LLVMValueRef slice = create_const_slice_from_memory(
+                first, LLVMPointerTypeInContext(first->llvm_context, 0), enums, c->error_enums_list.count);
+
+            arena_reset(&default_arena, enums);
+            LLVMSetInitializer(cg_get(first, c->error_enums_var->definition_spec), slice);
+        }
+
+        const Const_Value entry = get_const_definition_value(c, c->builtin_module, sv_from_cstr("runtime_entry"), NULL);
+        assert(entry.kind == CONST_VALUE_FN);
+        compile_fn(first, entry.as.fn);
+    }
+
+    for (size_t i = 0; i < jobs; i++) {
+        if (!thread_start(&workers[i].thread, worker_main, &workers[i], CODEGEN_STACK_SIZE)) {
+            error_standalone(EK_ERROR, "Could not start a code generation thread");
+            exit(1);
+        }
+    }
+
+    Cmd object_paths = {0};
+    for (size_t i = 0; i < jobs; i++) {
+        thread_join(workers[i].thread);
+        if (workers[i].compiler.object_path) {
+            cmd_push(&object_paths, workers[i].compiler.object_path);
+        }
+        arena_free(&workers[i].compiler.wrappers_arena);
+    }
+    free(workers);
+    da_free(&shared.queue);
+    ht_free(&shared.symbols);
+    ht_free(&shared.type_infos);
+    ht_free(&shared.names);
+    arena_free(&shared.arena);
+    perf_end("LLVM code generation and object emission");
+
+    LLVMDisposeTargetData(c->llvm_target_data);
+    LLVMDisposeTargetMachine(c->llvm_target_machine);
+    LLVMDisposeModule(c->llvm_module);
+    LLVMContextDispose(c->llvm_context);
 
     perf_begin();
     {
@@ -278,7 +398,7 @@ void compiler_build(Compiler *c, const char *output_path) {
         }
 
         cmd_push(c->cmd, "-o", output_path);
-        cmd_push(c->cmd, object_path);
+        cmd_push_many(c->cmd, object_paths.data, object_paths.count);
 
         static const char *libc_dirs[] = {
             "/usr/lib/x86_64-linux-gnu",
@@ -423,7 +543,7 @@ void compiler_build(Compiler *c, const char *output_path) {
         cmd_push(c->cmd, "-arch", "arm64");
         cmd_push(c->cmd, "-platform_version", "macos", sdk_version, sdk_version);
         cmd_push(c->cmd, "-o", output_path);
-        cmd_push(c->cmd, object_path);
+        cmd_push_many(c->cmd, object_paths.data, object_paths.count);
 
         cmd_push(c->cmd, "-syslibroot", sdk_path);
         cmd_push_many(c->cmd, c->link_flags->data, c->link_flags->count);
@@ -433,7 +553,7 @@ void compiler_build(Compiler *c, const char *output_path) {
 #ifdef PLATFORM_X86_64_WINDOWS
         cmd_push(c->cmd, "lld-link");
         cmd_push(c->cmd, arena_sprintf(&temp_arena, "/out:%s", output_path));
-        cmd_push(c->cmd, object_path);
+        cmd_push_many(c->cmd, object_paths.data, object_paths.count);
 
         cmd_push(c->cmd, "/debug", "/defaultlib:libcmt", "/ignore:4099");
         cmd_push_many(c->cmd, c->link_flags->data, c->link_flags->count);
@@ -448,6 +568,8 @@ void compiler_build(Compiler *c, const char *output_path) {
     }
     perf_end("Linking object files");
 
+    cmd_free(&object_paths);
+    ht_free(&c->llvm_types);
     ht_free(&c->llvm_debug_files);
     ht_free(&c->type_info_cache);
 
@@ -472,8 +594,5 @@ void compiler_build(Compiler *c, const char *output_path) {
     da_free(&c->trait_methods);
     da_free(&c->designated_initializers);
 
-    da_free(&c->arg_values);
-    da_free(&c->group_values);
-    da_free(&c->defers);
     arena_reset(&temp_arena, checkpoint);
 }

@@ -41,31 +41,31 @@ LLVMValueRef compile_const_value(Compiler *c, Const_Value value, Type type) {
     case CONST_VALUE_INT:
         if (type.ref) {
             assert(int128_is_zero(value.as.integer));
-            return LLVMConstNull(type.llvm);
+            return LLVMConstNull(compile_type(c, &type));
         }
 
         if (type.kind == TYPE_FN || type.kind == TYPE_RAWPTR) {
             return LLVMConstIntToPtr(
                 LLVMConstInt(
                     LLVMInt64TypeInContext(c->llvm_context), i64_from_int128(value.as.integer), type_is_signed(type)),
-                type.llvm);
+                compile_type(c, &type));
         }
-        return LLVMConstInt(type.llvm, i64_from_int128(value.as.integer), type_is_signed(type));
+        return LLVMConstInt(compile_type(c, &type), i64_from_int128(value.as.integer), type_is_signed(type));
 
     case CONST_VALUE_FLOAT:
-        return LLVMConstReal(type.llvm, value.as.real);
+        return LLVMConstReal(compile_type(c, &type), value.as.real);
 
     case CONST_VALUE_FN:
         return compile_fn(c, value.as.fn);
 
     case CONST_VALUE_VAR: {
         Node_Atom *var = value.as.var;
-        if (!var->definition_spec->llvm) {
+        if (!cg_get(c, var->definition_spec)) {
             compile_var_def(c, var);
         }
 
-        assert(var->definition_spec->llvm);
-        return var->definition_spec->llvm;
+        assert(cg_get(c, var->definition_spec));
+        return cg_get(c, var->definition_spec);
     } break;
 
     case CONST_VALUE_TYPE:
@@ -73,8 +73,9 @@ LLVMValueRef compile_const_value(Compiler *c, Const_Value value, Type type) {
 
     case CONST_VALUE_TRAIT: {
         Type_Trait_Impl *impl = value.as.trait.impl;
+        LLVMValueRef     vtable = NULL;
         if (impl) {
-            compile_trait_impl(c, impl);
+            vtable = compile_trait_impl(c, impl);
         }
 
         LLVMValueRef fields[3] = {0};
@@ -97,7 +98,7 @@ LLVMValueRef compile_const_value(Compiler *c, Const_Value value, Type type) {
 
         // Impl
         if (impl) {
-            fields[fields_iota++] = impl->llvm;
+            fields[fields_iota++] = vtable;
         } else {
             fields[fields_iota++] = LLVMConstNull(LLVMPointerTypeInContext(c->llvm_context, 0));
         }
@@ -128,7 +129,10 @@ LLVMValueRef compile_const_value(Compiler *c, Const_Value value, Type type) {
             }
         }
 
-        size_t padding = LLVMABISizeOfType(c->llvm_target_data, spec->llvm) - real_size;
+        size_t padding = LLVMABISizeOfType(
+                             c->llvm_target_data,
+                             compile_type(c, &(Type) {.kind = TYPE_UNION, .spec.unionn = (Type_Union *) spec})) -
+                         real_size;
         if (!spec->definition->is_c_union) {
             padding -= 8;
         }
@@ -164,7 +168,7 @@ LLVMValueRef compile_const_value(Compiler *c, Const_Value value, Type type) {
             }
             LLVMValueRef *elements = &c->group_values.data[group_values_count_save];
 
-            memory = LLVMConstArray(array.element_type->llvm, elements, array.count);
+            memory = LLVMConstArray(compile_type(c, array.element_type), elements, array.count);
             c->group_values.count = group_values_count_save;
         }
 

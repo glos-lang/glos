@@ -4,6 +4,7 @@
 #include "context.h"
 #include "node.h"
 #include "parser.h"
+#include "thread.h"
 
 #include <llvm-c/Target.h>
 #include <llvm-c/TargetMachine.h>
@@ -71,6 +72,22 @@ typedef struct {
     Node_Fn     *format;
 } Type_Info;
 
+// Shared by all the codegen workers. Everything here is protected by `lock`
+typedef struct {
+    Mutex lock;
+    Cond  changed;
+
+    DA(Node_Fn *) queue; // Functions which need a body
+    size_t head;
+    size_t pending; // Queued + being compiled
+
+    HT(const void *, const char *) symbols;
+    HT(Type, const char *) type_infos;
+    HT(const char *, bool) names;
+    size_t names_iota;
+    Arena  arena;
+} Codegen_Shared;
+
 typedef enum {
     O0,
     O1,
@@ -78,8 +95,10 @@ typedef enum {
     O3,
 } Optimization_Level;
 
-typedef struct {
+typedef struct Compiler Compiler;
+struct Compiler {
     // Provided by the driver
+    size_t             jobs; // Number of codegen threads, 0 means default
     bool               run;
     Optimization_Level optimization_level;
 
@@ -218,7 +237,19 @@ typedef struct {
 
     // llvm.vector.reduce.and
     unsigned int llvm_vector_reduce_and_intrinsic;
-} Compiler;
+
+    // LLVM handles belonging to this worker's context and module
+    HT(const void *, LLVMValueRef) llvm_values;
+    HT(const void *, LLVMTypeRef) llvm_types;
+    HT(const void *, LLVMMetadataRef) llvm_debug_types;
+
+    // Parallel code generation (only set in the workers)
+    Codegen_Shared *shared;
+    const Compiler *program;    // The compiler which ran the analysis, read only
+    DA(Node_Fn *) inline_fns;   // Inline functions which this module still has to define
+    Arena       wrappers_arena; // Trait method wrappers, which live as long as the program
+    const char *object_path;
+};
 
 size_t compile_sizeof(Compiler *c, Type *type);
 size_t compile_offsetof(Compiler *c, Type *type, size_t index);

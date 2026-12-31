@@ -547,7 +547,7 @@ void sb_push_cstr(SB *sb, const char *cstr) {
     sb_push_many(sb, cstr, strlen(cstr));
 }
 
-SB default_sb;
+THREAD_LOCAL SB default_sb;
 
 // Characters
 bool is_space(char ch) {
@@ -719,8 +719,8 @@ SV arena_sb_to_sv(Arena *a, SB *sb, size_t start) {
     return sv;
 }
 
-Arena temp_arena = {.capacity = 16 * 1024 * 1024};
-Arena default_arena;
+THREAD_LOCAL Arena temp_arena = {.capacity = 16 * 1024 * 1024};
+Arena              default_arena;
 
 // FS
 bool read_fp(FILE *f, SV *out, Arena *a, bool convert_windows_line_endings_to_unix) {
@@ -904,12 +904,17 @@ const char *temp_replace_suffix(const char *path, const char *old, const char *n
 DA(const char *) temporary_files;
 
 void temporary_files_push(const char *path) {
-    da_push(&temporary_files, path);
+    const size_t size = strlen(path) + 1;
+    char        *copy = malloc(size);
+    memcpy(copy, path, size);
+    da_push(&temporary_files, copy);
 }
 
 void temporary_files_cleanup(void) {
     for (size_t i = 0; i < temporary_files.count; i++) {
-        delete_file(temporary_files.data[i]);
+        const char *it = temporary_files.data[i];
+        delete_file(it);
+        free((char *) it);
     }
     da_free(&temporary_files);
 }
@@ -1517,5 +1522,14 @@ bool procs_flush(Procs *ps) {
 
 // Profiling
 #ifdef PROFILING
-clock_t global_profiler;
+struct timespec global_profiler;
+
+void perf_print(const char *label) {
+    struct timespec now;
+    timespec_get(&now, TIME_UTC);
+    printf(
+        "%s: %g\n",
+        label,
+        (double) (now.tv_sec - global_profiler.tv_sec) + (now.tv_nsec - global_profiler.tv_nsec) * 1e-9);
+}
 #endif // PROFILING

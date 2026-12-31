@@ -4,6 +4,7 @@
 #include "../compiler.h"
 #include "../contract.h"
 #include <llvm-c/Analysis.h>
+#include <llvm-c/Comdat.h>
 #include <llvm-c/Core.h>
 #include <llvm-c/DebugInfo.h>
 #include <llvm-c/TargetMachine.h>
@@ -70,17 +71,35 @@ void compile_vector_store(
 LLVMValueRef
 compile_arith_op(Compiler *c, Type *type, LLVMValueRef a, LLVMValueRef b, Node *n, Operator op, Token_Kind token_kind);
 
+// Shared //////////////////////////////////////////////////////////////////////////////////////////
+LLVMValueRef    cg_get(Compiler *c, const void *key);
+void            cg_set(Compiler *c, const void *key, LLVMValueRef value);
+LLVMMetadataRef cg_get_debug(Compiler *c, const void *key);
+void            cg_set_debug(Compiler *c, const void *key, LLVMMetadataRef value);
+
+const char *shared_symbol(Compiler *c, const void *key, const char *base, bool exact, bool *owner);
+const char *shared_type_info_symbol(Compiler *c, Type type, bool *owner);
+
+LLVMValueRef declare_shared_global(Compiler *c, const char *name, bool is_thread_local);
+void         publish_shared_global(LLVMValueRef global, const char *name);
+
+void queue_push(Codegen_Shared *s, Node_Fn *fn);
+bool queue_pop(Codegen_Shared *s, Node_Fn **fn);
+void queue_done(Codegen_Shared *s);
+
 // Types ///////////////////////////////////////////////////////////////////////////////////////////
-LLVMTypeRef     compile_type(Compiler *c, Type *type);
+LLVMTypeRef     compile_type(Compiler *c, const Type *type);
 LLVMTypeRef     compile_fn_type(Compiler *c, Type type, ABI *abi);
+LLVMTypeRef     fn_signature(Compiler *c, Type type);
 LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type);
 
 // Runtime Type Information ////////////////////////////////////////////////////////////////////////
 typedef struct {
     Type *type;
 
-    size_t     variant_index;
-    Type_Info *type_info;
+    size_t      variant_index;
+    Type_Info  *type_info;
+    const char *symbol;
 
     LLVMValueRef ti_fields[5];
     size_t       ti_fields_iota;
@@ -112,7 +131,7 @@ typedef struct {
     size_t    args_count;
 
     Typed_LLVM_Value fn;
-    LLVMTypeRef      fn_type_llvm_save;
+    LLVMTypeRef      fn_type;
 
     const Type_Fn *fn_spec;
 } Call_Compiler;
@@ -137,7 +156,8 @@ LLVMValueRef compile_const_value(Compiler *c, Const_Value value, Type type);
 // Expressions /////////////////////////////////////////////////////////////////////////////////////
 LLVMValueRef compile_trait_impl(Compiler *c, Type_Trait_Impl *impl);
 LLVMValueRef compile_ident(Compiler *c, Node *n, Node_Atom *definition, bool ref);
-LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn);
+LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn); // Declares only, the body is queued
+void         define_fn(Compiler *c, Node_Fn *fn);
 void compile_optional_arguments(Compiler *c, Typed_LLVM_Value *args, const Type_Fn *fn_spec, Pos caller_location);
 
 LLVMValueRef compile_expr_atom(Compiler *c, Node_Atom *atom, bool ref);

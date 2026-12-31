@@ -153,7 +153,6 @@ typedef struct {
     Variadics_Kind variadics_kind;
     bool           is_noreturn;
 
-    LLVMTypeRef llvm;
 } Type_Fn;
 
 typedef struct {
@@ -169,8 +168,6 @@ typedef struct {
         Type_Trait_Impl *head; // Who cares about direction...
     } impls;
 
-    LLVMMetadataRef debug;
-
     Node_Trait *definition;
 } Type_Trait;
 
@@ -183,8 +180,7 @@ typedef struct {
 
     Node_Union *definition;
 
-    LLVMTypeRef     llvm;
-    LLVMMetadataRef debug;
+    bool laid_out; // The sizes above have been computed
 } Type_Union;
 
 typedef struct {
@@ -200,8 +196,7 @@ typedef struct {
     // In case of monomorphized structures, this will point to the original polymorphic structure
     Node_Struct *original_definition;
 
-    LLVMTypeRef     llvm;
-    LLVMMetadataRef debug;
+    bool laid_out; // The sizes and offsets of the fields have been computed
 } Type_Struct;
 
 typedef struct {
@@ -235,8 +230,6 @@ typedef struct {
     size_t *offsets;
     size_t  count;
 
-    LLVMTypeRef     llvm;
-    LLVMMetadataRef debug;
 } Type_Group;
 
 struct Type {
@@ -269,8 +262,6 @@ struct Type {
         Type_Group group;
         Module    *module;
     } spec;
-
-    LLVMTypeRef llvm;
 };
 
 typedef struct Const_Value Const_Value;
@@ -282,7 +273,6 @@ struct Type_Fn_Arg {
 
     // For default arguments
     Const_Value *default_value;
-    LLVMValueRef default_value_llvm;
     bool         default_value_is_caller_location;
 
     bool has_default_value;
@@ -298,8 +288,8 @@ struct Type_Fn_Arg {
 };
 
 typedef struct {
-    Node_Fn     *fn;
-    LLVMValueRef wrapper;
+    Node_Fn *fn;
+    Node_Fn *wrapper;
 } Type_Trait_Impl_Method;
 
 struct Type_Trait_Impl {
@@ -309,7 +299,6 @@ struct Type_Trait_Impl {
     Type_Trait_Impl_Method *methods;
     size_t                  methods_count;
 
-    LLVMValueRef     llvm;
     Type_Trait_Impl *next;
 };
 
@@ -657,7 +646,6 @@ typedef struct {
     // If this is non-empty, then use this as the linker symbol
     SV link_as;
 
-    LLVMValueRef llvm;
 } Definition_Spec;
 
 struct Node_Atom {
@@ -672,8 +660,7 @@ struct Node_Atom {
     // When this atom is a reference to another defining atom
     Node_Atom *definition;
 
-    bool         is_ghost;
-    LLVMValueRef ghost_llvm;
+    bool is_ghost;
 };
 
 typedef struct {
@@ -683,7 +670,6 @@ typedef struct {
     SV   contents;
     bool read;
 
-    LLVMValueRef llvm;
 } Node_Embed;
 
 typedef struct {
@@ -755,8 +741,7 @@ typedef struct {
     //     ^
     Node_Atom *module_access_definition;
 
-    Node_Fn     *method;
-    LLVMValueRef method_receiver_llvm;
+    Node_Fn *method;
 
     bool is_enum;
     bool is_trait;
@@ -803,8 +788,6 @@ struct Node_Polymorph {
     bool        is_monomorphized;
     Type        monomorphization_type;
     Const_Value monomorphization_value;
-
-    LLVMValueRef llvm;
 
     Node_Polymorph *next;
 };
@@ -886,9 +869,6 @@ struct Node_Fn {
 
     Node_Atom *defined_as;
     size_t     defined_as_anon_iota;
-
-    LLVMValueRef    llvm;
-    LLVMMetadataRef llvm_debug_scope;
 };
 
 void sb_push_fn_name(SB *sb, Node_Fn *fn, Module *module);
@@ -922,9 +902,6 @@ struct Node_Enum {
     size_t error_enums_list_index;
 
     Token end;
-
-    LLVMTypeRef     llvm;
-    LLVMMetadataRef debug;
 };
 
 typedef struct {
