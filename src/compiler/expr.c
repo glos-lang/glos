@@ -29,7 +29,7 @@ static LLVMValueRef compile_load_if_not_null(Compiler *c, LLVMValueRef ptr) {
 static LLVMValueRef
 compile_cast_to_trait(Compiler *c, Type *type, Type_Trait_Impl *impl, LLVMValueRef value, bool ref) //
 {
-    compile_trait_impl(c, impl);
+    LLVMValueRef vtable = compile_trait_impl(c, impl);
 
     LLVMTypeRef  value_type = LLVMTypeOf(value);
     LLVMValueRef value_memory = NULL;
@@ -45,7 +45,7 @@ compile_cast_to_trait(Compiler *c, Type *type, Type_Trait_Impl *impl, LLVMValueR
     LLVMBuildStore(
         c->llvm_builder, value_memory, LLVMBuildStructGEP2(c->llvm_builder, c->llvm_trait_type, trait_memory, 1, ""));
     LLVMBuildStore(
-        c->llvm_builder, impl->llvm, LLVMBuildStructGEP2(c->llvm_builder, c->llvm_trait_type, trait_memory, 2, ""));
+        c->llvm_builder, vtable, LLVMBuildStructGEP2(c->llvm_builder, c->llvm_trait_type, trait_memory, 2, ""));
 
     if (ref) {
         return trait_memory;
@@ -71,40 +71,69 @@ compile_cast_to_union(Compiler *c, LLVMTypeRef union_type, size_t union_index, L
 }
 
 LLVMValueRef compile_trait_impl(Compiler *c, Type_Trait_Impl *impl) {
-    if (!impl->llvm) {
-        if (impl->methods_count) {
-            for (size_t i = 0; i < impl->methods_count; i++) {
-                Type_Trait_Impl_Method *it = &impl->methods[i];
-                compile_fn(c, it->fn);
-
-                if (!it->wrapper) {
-                    if (it->fn == impl->trait->methods[i].fallback) {
-                        it->wrapper = it->fn->llvm;
-                    } else {
-                        const void *checkpoint = arena_alloc(&temp_arena, 0);
-                        it->wrapper = compile_fn(c, create_trait_method_wrapper(&temp_arena, it->fn, impl->trait, i));
-                        arena_reset(&temp_arena, checkpoint);
-                    }
-                }
-            }
-
-            // Checking again, since the 'compile_fn' calls might have generated this already
-            if (!impl->llvm) {
-                LLVMValueRef *fns = arena_alloc(&temp_arena, impl->methods_count * sizeof(*fns));
-                for (size_t i = 0; i < impl->methods_count; i++) {
-                    fns[i] = impl->methods[i].wrapper;
-                }
-
-                impl->llvm = compile_const_value_into_memory(
-                    c, LLVMConstArray(LLVMPointerTypeInContext(c->llvm_context, 0), fns, impl->methods_count));
-                arena_reset(&temp_arena, fns);
-            }
-        } else {
-            impl->llvm = LLVMConstNull(LLVMPointerTypeInContext(c->llvm_context, 0));
-        }
+    LLVMValueRef vtable = cg_get(c, impl);
+    if (vtable) {
+        return vtable;
     }
 
-    return impl->llvm;
+    if (!impl->methods_count) {
+        vtable = LLVMConstNull(LLVMPointerTypeInContext(c->llvm_context, 0));
+        cg_set(c, impl, vtable);
+        return vtable;
+    }
+
+    bool        owner = false;
+    const char *symbol = shared_symbol(c, impl, "__glos.vtable", false, &owner);
+    if (!owner) {
+        vtable = declare_shared_global(c, symbol, false);
+        cg_set(c, impl, vtable);
+        return vtable;
+    }
+
+    // Only the owner of the vtable ever touches `impl->methods`
+    const void   *checkpoint = arena_alloc(&temp_arena, 0);
+    LLVMValueRef *fns = arena_alloc(&temp_arena, impl->methods_count * sizeof(*fns));
+    for (size_t i = 0; i < impl->methods_count; i++) {
+        Type_Trait_Impl_Method *it = &impl->methods[i];
+        compile_fn(c, it->fn);
+
+        if (!it->wrapper) {
+            if (it->fn == impl->trait->methods[i].fallback) {
+                it->wrapper = it->fn;
+            } else {
+                it->wrapper = create_trait_method_wrapper(&c->wrappers_arena, it->fn, impl->trait, i);
+            }
+        }
+        fns[i] = compile_fn(c, it->wrapper);
+    }
+
+    vtable = compile_const_value_into_memory(
+        c, LLVMConstArray(LLVMPointerTypeInContext(c->llvm_context, 0), fns, impl->methods_count));
+    publish_shared_global(vtable, symbol);
+    cg_set(c, impl, vtable);
+
+    arena_reset(&temp_arena, checkpoint);
+    return vtable;
+}
+
+// Constant memory whose address is visible to the program, so there must be only one of it
+static LLVMValueRef compile_shared_const_memory(Compiler *c, const void *key, const Const_Value *value, Type type) {
+    LLVMValueRef memory = cg_get(c, key);
+    if (memory) {
+        return memory;
+    }
+
+    bool        owner = false;
+    const char *symbol = shared_symbol(c, key, "__glos.const", false, &owner);
+    if (owner) {
+        memory = compile_const_value_into_memory(c, compile_const_value(c, *value, type));
+        publish_shared_global(memory, symbol);
+    } else {
+        memory = declare_shared_global(c, symbol, false);
+    }
+
+    cg_set(c, key, memory);
+    return memory;
 }
 
 typedef struct {
@@ -170,116 +199,160 @@ LLVMValueRef compile_ident(Compiler *c, Node *n, Node_Atom *definition, bool ref
             case CONST_VALUE_ARRAY:
             case CONST_VALUE_DYNAMIC_ARRAY:
             case CONST_VALUE_MAP:
-            case CONST_VALUE_STRING:
-                if (!definition->definition_spec->llvm) {
-                    definition->definition_spec->llvm =
-                        compile_const_value_into_memory(c, compile_const_value(c, *const_value, n->type));
-                }
-
+            case CONST_VALUE_STRING: {
+                LLVMValueRef memory = compile_shared_const_memory(c, definition->definition_spec, const_value, n->type);
                 if (ref) {
-                    return definition->definition_spec->llvm;
+                    return memory;
                 }
 
                 set_debug_pos(c, n->token.pos);
-                return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, definition->definition_spec->llvm, "");
+                return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), memory, "");
+            }
 
             case CONST_VALUE_POLYMORPH:
                 unreachable();
 
             default:
                 if (definition->polymorph) {
-                    if (!definition->polymorph->llvm) {
-                        definition->polymorph->llvm = compile_const_value(c, *const_value, n->type);
+                    LLVMValueRef value = cg_get(c, definition->polymorph);
+                    if (!value) {
+                        value = compile_const_value(c, *const_value, n->type);
+                        cg_set(c, definition->polymorph, value);
                     }
-                    return definition->polymorph->llvm;
+                    return value;
                 }
 
                 assert(definition->definition_spec);
-                if (!definition->definition_spec->llvm) {
+                LLVMValueRef value = cg_get(c, definition->definition_spec);
+                if (!value) {
                     compile_type(c, &definition->node.type);
-                    definition->definition_spec->llvm = compile_const_value(c, *const_value, definition->node.type);
+                    value = compile_const_value(c, *const_value, definition->node.type);
+                    cg_set(c, definition->definition_spec, value);
                 }
 
                 if (const_value->kind == CONST_VALUE_INT || const_value->kind == CONST_VALUE_FLOAT) {
                     return compile_cast(
                         c,
-                        definition->definition_spec->llvm,
-                        n->type.llvm,
+                        value,
+                        compile_type(c, &n->type),
                         type_is_signed(definition->node.type),
                         type_is_signed(n->type));
                 }
-                return definition->definition_spec->llvm;
+                return value;
             }
         }
     }
 
     if (definition->is_ghost) {
-        assert(definition->ghost_llvm);
+        LLVMValueRef ghost = cg_get(c, definition);
+        assert(ghost);
         if (ref) {
-            return definition->ghost_llvm;
+            return ghost;
         }
 
         set_debug_pos(c, n->token.pos);
-        return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, definition->ghost_llvm, "");
+        return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), ghost, "");
     }
 
-    if (!definition->definition_spec->llvm) {
+    if (!cg_get(c, definition->definition_spec)) {
         compile_var_def(c, definition);
     }
 
+    LLVMValueRef variable = cg_get(c, definition->definition_spec);
     if (ref) {
-        return definition->definition_spec->llvm;
+        return variable;
     }
 
     set_debug_pos(c, n->token.pos);
-    return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, definition->definition_spec->llvm, "");
+    return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), variable, "");
 }
 
-LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
-    assert(fn->checked_fully || fn->wrapper);
-    if (fn->llvm) {
-        return fn->llvm;
-    }
-
-    if (fn->wrapper) {
-        compile_fn(c, fn->wrapper);
-    }
-
-    const void *checkpoint = arena_alloc(&temp_arena, 0);
-
-    ABI abi = {0};
-    abi.args = arena_alloc(&temp_arena, fn->args_count * sizeof(*abi.args));
-    abi.args_count = fn->args_count;
-    fn->node.type.llvm = compile_fn_type(c, fn->node.type, &abi);
-
+static SV fn_link_as(Node_Fn *fn) {
     SV link_as = {0};
     if (fn->defined_as && fn->defined_as->definition_spec->link_as.count) {
         // Guarantee a terminating '\0'
         link_as = sv_from_cstr(arena_sv_to_cstr(&temp_arena, fn->defined_as->definition_spec->link_as));
     }
+    return link_as;
+}
 
+LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
+    assert(fn->checked_fully || fn->wrapper);
+    LLVMValueRef value = cg_get(c, fn);
+    if (value) {
+        return value;
+    }
+
+    const LLVMTypeRef type = fn_signature(c, fn->node.type);
+    const void       *checkpoint = arena_alloc(&temp_arena, 0);
+
+    SV link_as = fn_link_as(fn);
     if (fn->is_extern) {
         assert(fn->defined_as);
         if (!link_as.count) {
             link_as = fn->defined_as->node.token.sv;
         }
-        fn->llvm = LLVMGetOrInsertFunction(c->llvm_module, link_as.data, link_as.count, fn->node.type.llvm);
+        value = LLVMGetOrInsertFunction(c->llvm_module, link_as.data, link_as.count, type);
+        cg_set(c, fn, value);
     } else {
+        const bool  exported = link_as.count != 0;
+        const char *base = exported ? link_as.data : temp_nested_fn_name(fn, fn->node.module);
+
+        bool        owner = false;
+        const char *symbol = shared_symbol(c, fn, base, exported, &owner);
+
+        value = LLVMGetNamedFunction(c->llvm_module, symbol);
+        if (!value) {
+            value = LLVMAddFunction(c->llvm_module, symbol, type);
+        }
+        cg_set(c, fn, value);
+
+        if (fn->is_inline && !exported) {
+            // Every module which uses an inline function gets its own copy of the body
+            da_push(&c->inline_fns, fn);
+        } else if (owner) {
+            queue_push(c->shared, fn);
+        }
+    }
+
+    arena_reset(&temp_arena, checkpoint);
+    return value;
+}
+
+void define_fn(Compiler *c, Node_Fn *fn) {
+    assert(!fn->is_extern);
+    const LLVMValueRef llvm_fn = compile_fn(c, fn);
+    const void        *checkpoint = arena_alloc(&temp_arena, 0);
+
+    ABI abi = {0};
+    abi.args = arena_alloc(&temp_arena, fn->args_count * sizeof(*abi.args));
+    abi.args_count = fn->args_count;
+    compile_fn_type(c, fn->node.type, &abi);
+
+    {
         Compile_Fn_Backup backup = {0};
         compile_fn_backup_save(c, &backup);
 
-        SV fn_name = sv_from_cstr(temp_nested_fn_name(fn, fn->node.module));
-        if (!link_as.count) {
-            link_as = fn_name;
-        }
-        fn->llvm = LLVMAddFunction(c->llvm_module, link_as.data, fn->node.type.llvm);
+        size_t      link_as_count = 0;
+        const char *link_as_data = LLVMGetValueName2(llvm_fn, &link_as_count);
+        const SV    link_as = {.data = link_as_data, .count = link_as_count};
+        const SV    fn_name = sv_from_cstr(temp_nested_fn_name(fn, fn->node.module));
 
         if (fn->is_inline) {
             LLVMAttributeRef inlinehint = LLVMCreateEnumAttribute(c->llvm_context, c->llvm_attribute_inlinehint, 0);
-            LLVMAddAttributeAtIndex(fn->llvm, LLVMAttributeFunctionIndex, inlinehint);
+            LLVMAddAttributeAtIndex(llvm_fn, LLVMAttributeFunctionIndex, inlinehint);
+
+            if (!fn_link_as(fn).count) {
+                // The linker keeps only one of the copies, so the function still has a single address
+                LLVMSetLinkage(llvm_fn, LLVMLinkOnceODRLinkage);
+#ifndef PLATFORM_ARM64_MACOS
+                LLVMComdatRef comdat = LLVMGetOrInsertComdat(c->llvm_module, link_as.data);
+                LLVMSetComdat(llvm_fn, comdat);
+#endif // PLATFORM_ARM64_MACOS
+            }
         }
 
-        c->llvm_fn = fn->llvm;
+        c->llvm_fn = llvm_fn;
         c->llvm_fn_last_alloca = NULL;
 
         LLVMMetadataRef fn_debug_type = NULL;
@@ -304,7 +377,7 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
             arena_reset(&temp_arena, arg_debug_types);
         }
 
-        fn->llvm_debug_scope = LLVMDIBuilderCreateFunction(
+        LLVMMetadataRef subprogram = LLVMDIBuilderCreateFunction(
             c->llvm_debug_builder,
             get_scope_of_definition(c, (Node *) fn, fn->outer_fn),
             fn_name.data,
@@ -320,10 +393,11 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
             0,
             false);
 
-        LLVMSetSubprogram(fn->llvm, fn->llvm_debug_scope);
-        c->llvm_debug_scope = fn->llvm_debug_scope;
+        cg_set_debug(c, fn, subprogram);
+        LLVMSetSubprogram(llvm_fn, subprogram);
+        c->llvm_debug_scope = subprogram;
 
-        LLVMPositionBuilderAtEnd(c->llvm_builder, LLVMAppendBasicBlockInContext(c->llvm_context, fn->llvm, ""));
+        LLVMPositionBuilderAtEnd(c->llvm_builder, LLVMAppendBasicBlockInContext(c->llvm_context, llvm_fn, ""));
         LLVMSetCurrentDebugLocation2(c->llvm_builder, NULL);
 
         size_t abi_iota = 0;
@@ -331,8 +405,8 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
         if (!abi.return_abi.direct_types_count) {
             arg_iota++;
             LLVMAttributeRef sret =
-                LLVMCreateTypeAttribute(c->llvm_context, c->llvm_attribute_sret, abi.return_type->llvm);
-            LLVMAddAttributeAtIndex(fn->llvm, arg_iota, sret);
+                LLVMCreateTypeAttribute(c->llvm_context, c->llvm_attribute_sret, compile_type(c, abi.return_type));
+            LLVMAddAttributeAtIndex(llvm_fn, arg_iota, sret);
         }
 
         if (fn->wrapper) {
@@ -342,14 +416,14 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
             compile_call_begin(
                 c,
                 &call,
-                (Typed_LLVM_Value) {.value = fn->wrapper->llvm, .type = &fn->wrapper->node.type},
+                (Typed_LLVM_Value) {.value = compile_fn(c, fn->wrapper), .type = &fn->wrapper->node.type},
                 fn->wrapper->args_count);
 
             assert(call.fn_spec->args_count);
             Typed_LLVM_Value receiver = {0};
             receiver.type = &call.fn_spec->args[0].type;
             receiver.value =
-                LLVMBuildStructGEP2(c->llvm_builder, c->llvm_trait_type, LLVMGetParam(fn->llvm, arg_iota), 1, "");
+                LLVMBuildStructGEP2(c->llvm_builder, c->llvm_trait_type, LLVMGetParam(llvm_fn, arg_iota), 1, "");
             receiver.value =
                 LLVMBuildLoad2(c->llvm_builder, LLVMPointerTypeInContext(c->llvm_context, 0), receiver.value, "");
             receiver.value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, receiver.type), receiver.value, "");
@@ -370,25 +444,25 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
 #ifdef PLATFORM_X86_64_LINUX
                         LLVMAttributeRef byval =
                             LLVMCreateTypeAttribute(c->llvm_context, c->llvm_attribute_byval, abi.args[i].type);
-                        LLVMAddAttributeAtIndex(fn->llvm, arg_iota, byval);
+                        LLVMAddAttributeAtIndex(llvm_fn, arg_iota, byval);
 #endif // PLATFORM_X86_64_LINUX
                     }
                 }
             }
 
             const i64 actual_args_count = LLVMCountParams(call.fn.value);
-            const i64 wrapper_args_count = LLVMCountParams(fn->llvm);
+            const i64 wrapper_args_count = LLVMCountParams(llvm_fn);
             const i64 actual_args_emitted = c->arg_values.count - call.arg_values_start;
             const i64 offset = actual_args_count - wrapper_args_count;
             for (i64 i = actual_args_emitted; i < actual_args_count; i++) {
-                da_push(&c->arg_values, LLVMGetParam(fn->llvm, i - offset));
+                da_push(&c->arg_values, LLVMGetParam(llvm_fn, i - offset));
             }
 
             LLVMValueRef result = compile_call_finalize(c, &call, true, false);
             if (abi.return_type->kind == TYPE_VOID || abi.return_abi.is_empty) {
                 LLVMBuildRetVoid(c->llvm_builder);
             } else if (abi.return_abi.direct_types_count == 0) {
-                LLVMBuildStore(c->llvm_builder, result, LLVMGetParam(fn->llvm, 0));
+                LLVMBuildStore(c->llvm_builder, result, LLVMGetParam(llvm_fn, 0));
                 LLVMBuildRetVoid(c->llvm_builder);
             } else {
                 LLVMBuildRet(c->llvm_builder, result);
@@ -400,7 +474,7 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
 
                 assert(define->name->kind == NODE_ATOM);
                 Node_Atom *it = (Node_Atom *) define->name;
-                assert(!it->definition_spec->llvm);
+                assert(!cg_get(c, it->definition_spec));
 
                 ABI_Info   it_abi = abi.args[abi_iota++];
                 const bool it_is_underscore = sv_eq(it->node.token.sv, SV_Lit("_"));
@@ -411,18 +485,18 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
                     if (it_is_underscore) {
                         arg_iota++;
                     } else {
-                        it->definition_spec->llvm = LLVMGetParam(c->llvm_fn, arg_iota++);
+                        cg_set(c, it->definition_spec, LLVMGetParam(c->llvm_fn, arg_iota++));
                         compile_local_var_debug(c, it, get_debug_for_type(c, &it->node.type));
                     }
 
-                    if (!it->node.type.llvm) {
+                    if (!compile_type(c, &it->node.type)) {
                         compile_type(c, &it->node.type);
                     }
 
 #ifdef PLATFORM_X86_64_LINUX
-                    LLVMAttributeRef byval =
-                        LLVMCreateTypeAttribute(c->llvm_context, c->llvm_attribute_byval, it->node.type.llvm);
-                    LLVMAddAttributeAtIndex(fn->llvm, arg_iota, byval);
+                    LLVMAttributeRef byval = LLVMCreateTypeAttribute(
+                        c->llvm_context, c->llvm_attribute_byval, compile_type(c, &it->node.type));
+                    LLVMAddAttributeAtIndex(llvm_fn, arg_iota, byval);
 #endif // PLATFORM_X86_64_LINUX
                 } break;
 
@@ -436,7 +510,7 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
                         if (!it_abi.is_empty) {
                             LLVMValueRef value = LLVMGetParam(c->llvm_fn, arg_iota++);
                             if (type_is_compound(it->node.type)) {
-                                LLVMTypeRef  var_type = it->node.type.llvm;
+                                LLVMTypeRef  var_type = compile_type(c, &it->node.type);
                                 const size_t var_size = LLVMABISizeOfType(c->llvm_target_data, var_type);
                                 LLVMTypeRef  abi_type = LLVMTypeOf(value);
                                 const size_t abi_size = LLVMABISizeOfType(c->llvm_target_data, abi_type);
@@ -446,7 +520,7 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
                                         LLVMBuildStore(c->llvm_builder, value, memory);
                                         LLVMBuildMemCpy(
                                             c->llvm_builder,
-                                            it->definition_spec->llvm,
+                                            cg_get(c, it->definition_spec),
                                             LLVMABIAlignmentOfType(c->llvm_target_data, var_type),
                                             memory,
                                             LLVMABIAlignmentOfType(c->llvm_target_data, abi_type),
@@ -463,7 +537,7 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
                             }
 
                             if (!stored) {
-                                LLVMBuildStore(c->llvm_builder, value, it->definition_spec->llvm);
+                                LLVMBuildStore(c->llvm_builder, value, cg_get(c, it->definition_spec));
                             }
                         }
                     }
@@ -480,11 +554,11 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
 
                         // First half
                         LLVMBuildStore(
-                            c->llvm_builder, LLVMGetParam(c->llvm_fn, arg_iota++), it->definition_spec->llvm);
+                            c->llvm_builder, LLVMGetParam(c->llvm_fn, arg_iota++), cg_get(c, it->definition_spec));
 
                         // Second half
                         LLVMValueRef second =
-                            LLVMBuildStructGEP2(c->llvm_builder, type, it->definition_spec->llvm, 1, "");
+                            LLVMBuildStructGEP2(c->llvm_builder, type, cg_get(c, it->definition_spec), 1, "");
                         LLVMBuildStore(c->llvm_builder, LLVMGetParam(c->llvm_fn, arg_iota++), second);
                     }
                     break;
@@ -522,7 +596,6 @@ LLVMValueRef compile_fn(Compiler *c, Node_Fn *fn) {
     }
 
     arena_reset(&temp_arena, checkpoint);
-    return fn->llvm;
 }
 
 void compile_optional_arguments(Compiler *c, Typed_LLVM_Value *args, const Type_Fn *fn_spec, Pos caller_location) {
@@ -539,25 +612,25 @@ void compile_optional_arguments(Compiler *c, Typed_LLVM_Value *args, const Type_
         compile_type(c, &arg->type);
         LLVMValueRef value = NULL;
         if (arg->default_value_is_caller_location) {
-            LLVMValueRef memory = compile_alloca(c, arg->type.llvm);
+            LLVMValueRef memory = compile_alloca(c, compile_type(c, &arg->type));
             LLVMBuildStore(
                 c->llvm_builder, compile_string_into_const_value(c, sv_from_cstr(caller_location.path)), memory);
 
             LLVMBuildStore(
                 c->llvm_builder,
                 LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), caller_location.row + 1, true),
-                LLVMBuildStructGEP2(c->llvm_builder, arg->type.llvm, memory, 1, ""));
+                LLVMBuildStructGEP2(c->llvm_builder, compile_type(c, &arg->type), memory, 1, ""));
 
             LLVMBuildStore(
                 c->llvm_builder,
                 LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), caller_location.col + 1, true),
-                LLVMBuildStructGEP2(c->llvm_builder, arg->type.llvm, memory, 2, ""));
+                LLVMBuildStructGEP2(c->llvm_builder, compile_type(c, &arg->type), memory, 2, ""));
 
-            value = LLVMBuildLoad2(c->llvm_builder, arg->type.llvm, memory, "");
+            value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, &arg->type), memory, "");
         } else if (arg->default_value_from_arg_index) {
             Typed_LLVM_Value from = args[arg->default_value_from_arg_index - 1];
             if (LLVMGetInstructionOpcode(from.value) == LLVMLoad) {
-                from.value = LLVMBuildLoad2(c->llvm_builder, from.type->llvm, get_load_ptr(from.value), "");
+                from.value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, from.type), get_load_ptr(from.value), "");
             }
             value = from.value;
         } else {
@@ -570,26 +643,26 @@ void compile_optional_arguments(Compiler *c, Typed_LLVM_Value *args, const Type_
             case CONST_VALUE_DYNAMIC_ARRAY:
             case CONST_VALUE_MAP:
             case CONST_VALUE_STRING:
-                if (!arg->default_value_llvm) {
-                    arg->default_value_llvm =
-                        compile_const_value_into_memory(c, compile_const_value(c, *arg->default_value, arg->type));
-                }
-
-                value = LLVMBuildLoad2(c->llvm_builder, arg->type.llvm, arg->default_value_llvm, "");
+                value = LLVMBuildLoad2(
+                    c->llvm_builder,
+                    compile_type(c, &arg->type),
+                    compile_shared_const_memory(c, arg, arg->default_value, arg->type),
+                    "");
                 break;
 
             case CONST_VALUE_POLYMORPH:
                 unreachable();
 
             default:
-                if (!arg->default_value_llvm) {
-                    arg->default_value_llvm = compile_const_value(c, *arg->default_value, arg->type);
+                value = cg_get(c, arg);
+                if (!value) {
+                    value = compile_const_value(c, *arg->default_value, arg->type);
+                    cg_set(c, arg, value);
                 }
 
-                value = arg->default_value_llvm;
                 if (arg->is_default_value_actually_a_var) {
                     assert(arg->default_value->kind == CONST_VALUE_VAR);
-                    value = LLVMBuildLoad2(c->llvm_builder, arg->type.llvm, value, "");
+                    value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, &arg->type), value, "");
                 }
                 break;
             }
@@ -609,17 +682,17 @@ LLVMValueRef compile_expr_atom(Compiler *c, Node_Atom *atom, bool ref) {
     static_assert(COUNT_TOKENS == 97, "");
     switch (n->token.kind) {
     case TOKEN_INT:
-        return LLVMConstInt(n->type.llvm, n->token.as.integer, type_is_signed(n->type));
+        return LLVMConstInt(compile_type(c, &n->type), n->token.as.integer, type_is_signed(n->type));
 
     case TOKEN_BOOL:
     case TOKEN_CHAR:
-        return LLVMConstInt(n->type.llvm, n->token.as.integer, type_is_signed(n->type));
+        return LLVMConstInt(compile_type(c, &n->type), n->token.as.integer, type_is_signed(n->type));
 
     case TOKEN_NULL:
-        return LLVMConstNull(n->type.llvm);
+        return LLVMConstNull(compile_type(c, &n->type));
 
     case TOKEN_FLOAT:
-        return LLVMConstReal(n->type.llvm, n->type.kind == TYPE_F32 ? n->token.as.f32 : n->token.as.f64);
+        return LLVMConstReal(compile_type(c, &n->type), n->type.kind == TYPE_F32 ? n->token.as.f32 : n->token.as.f64);
 
     case TOKEN_IDENT:
         if (sv_match(n->token.sv, "_")) {
@@ -639,7 +712,7 @@ LLVMValueRef compile_expr_atom(Compiler *c, Node_Atom *atom, bool ref) {
             return memory;
         }
 
-        return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, memory, "");
+        return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), memory, "");
     }
 
     case TOKEN_ISTRING: {
@@ -649,7 +722,7 @@ LLVMValueRef compile_expr_atom(Compiler *c, Node_Atom *atom, bool ref) {
         if (ref) {
             return memory;
         }
-        return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, memory, "");
+        return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), memory, "");
     }
 
     case TOKEN_DIRECTIVE_LOCATION: {
@@ -664,7 +737,7 @@ LLVMValueRef compile_expr_atom(Compiler *c, Node_Atom *atom, bool ref) {
         if (ref) {
             return memory;
         }
-        return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, memory, "");
+        return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), memory, "");
     }
 
     case TOKEN_DIRECTIVE_MAIN:
@@ -820,9 +893,9 @@ static LLVMValueRef compile_atomic_arith_assign(
         Type addr = {.kind = TYPE_U64};
         compile_type(c, &addr);
 
-        value = LLVMBuildPtrToInt(c->llvm_builder, value, addr.llvm, "");
+        value = LLVMBuildPtrToInt(c->llvm_builder, value, compile_type(c, &addr), "");
         return LLVMBuildIntToPtr(
-            c->llvm_builder, compile_atomic_arith_assign(c, op, ptr, value, &addr, align), type->llvm, "");
+            c->llvm_builder, compile_atomic_arith_assign(c, op, ptr, value, &addr, align), compile_type(c, type), "");
     }
 
     if (type->kind == TYPE_BOOL) {
@@ -833,11 +906,14 @@ static LLVMValueRef compile_atomic_arith_assign(
         LLVMValueRef old = LLVMBuildAtomicRMW(c->llvm_builder, bin, ptr, value, sc, 0);
         LLVMSetAlignment(old, align);
         return LLVMBuildTrunc(
-            c->llvm_builder, apply_arith_op(c->llvm_builder, op, (Type) {.kind = TYPE_U8}, old, value), type->llvm, "");
+            c->llvm_builder,
+            apply_arith_op(c->llvm_builder, op, (Type) {.kind = TYPE_U8}, old, value),
+            compile_type(c, type),
+            "");
     }
 
     const bool   is_float = type_is_float(*type);
-    LLVMTypeKind type_kind = LLVMGetTypeKind(type->llvm);
+    LLVMTypeKind type_kind = LLVMGetTypeKind(compile_type(c, type));
     const bool   is_fp80 = type_kind == LLVMX86_FP80TypeKind;
 
     if (!is_fp80 && atomic_rmw_op(op, is_float, &bin)) {
@@ -846,14 +922,14 @@ static LLVMValueRef compile_atomic_arith_assign(
         return apply_arith_op(c->llvm_builder, op, *type, old, value);
     }
 
-    LLVMTypeRef mem = type->llvm;
+    LLVMTypeRef mem = compile_type(c, type);
     if (is_float) {
         mem = LLVMIntTypeInContext(c->llvm_context, compile_sizeof(c, type) * 8);
     }
 
     LLVMTypeRef i80 = LLVMIntTypeInContext(c->llvm_context, 80);
     LLVMTypeRef i32 = LLVMInt32TypeInContext(c->llvm_context);
-    const bool  narrow = !is_float && LLVMGetIntTypeWidth(type->llvm) < 32;
+    const bool  narrow = !is_float && LLVMGetIntTypeWidth(compile_type(c, type)) < 32;
 
     LLVMBasicBlockRef entry = LLVMGetInsertBlock(c->llvm_builder);
     LLVMValueRef      fn = LLVMGetBasicBlockParent(entry);
@@ -870,7 +946,7 @@ static LLVMValueRef compile_atomic_arith_assign(
 
     LLVMValueRef x = expected, y = value;
     if (is_fp80) x = LLVMBuildTrunc(c->llvm_builder, x, i80, "");
-    if (is_float) x = LLVMBuildBitCast(c->llvm_builder, x, type->llvm, "");
+    if (is_float) x = LLVMBuildBitCast(c->llvm_builder, x, compile_type(c, type), "");
     if (narrow) {
         const bool is_signed = type_is_signed(*type);
         x = LLVMBuildIntCast2(c->llvm_builder, x, i32, is_signed, "");
@@ -878,7 +954,7 @@ static LLVMValueRef compile_atomic_arith_assign(
     }
 
     LLVMValueRef new_val = apply_arith_op(c->llvm_builder, op, *type, x, y);
-    if (narrow) new_val = LLVMBuildTrunc(c->llvm_builder, new_val, type->llvm, "");
+    if (narrow) new_val = LLVMBuildTrunc(c->llvm_builder, new_val, compile_type(c, type), "");
 
     LLVMValueRef desired = new_val;
     if (is_fp80) {
@@ -921,7 +997,7 @@ LLVMValueRef compile_expr_unary(Compiler *c, Node_Unary *unary, bool ref) {
         }
 
         set_debug_pos(c, n->token.pos);
-        return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, value, "");
+        return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), value, "");
 
     case TOKEN_BAND:
         return compile_expr(c, unary->value, true);
@@ -934,13 +1010,13 @@ LLVMValueRef compile_expr_unary(Compiler *c, Node_Unary *unary, bool ref) {
     case TOKEN_LNOT:
         value = compile_expr(c, unary->value, false);
         set_debug_pos(c, n->token.pos);
-        return LLVMBuildXor(c->llvm_builder, value, LLVMConstInt(n->type.llvm, true, false), "");
+        return LLVMBuildXor(c->llvm_builder, value, LLVMConstInt(compile_type(c, &n->type), true, false), "");
 
     case TOKEN_SIZEOF:
-        return LLVMConstInt(n->type.llvm, compile_sizeof(c, &unary->value->type), false);
+        return LLVMConstInt(compile_type(c, &n->type), compile_sizeof(c, &unary->value->type), false);
 
     case TOKEN_OFFSETOF:
-        return LLVMConstInt(n->type.llvm, n->token.as.integer, false);
+        return LLVMConstInt(compile_type(c, &n->type), n->token.as.integer, false);
 
     case TOKEN_DIRECTIVE_ATOMIC: {
         if (unary->value->kind == NODE_BINARY) {
@@ -962,7 +1038,7 @@ LLVMValueRef compile_expr_unary(Compiler *c, Node_Unary *unary, bool ref) {
                     ptr,
                     value,
                     &assign->lhs->type,
-                    LLVMABIAlignmentOfType(c->llvm_target_data, assign->lhs->type.llvm));
+                    LLVMABIAlignmentOfType(c->llvm_target_data, compile_type(c, &assign->lhs->type)));
             }
             return NULL;
         }
@@ -1010,12 +1086,14 @@ static void compile_map_hash_bytes(Compiler *c, Pos pos, LLVMValueRef hasher, LL
     args[0].value = hasher;
 
     args[1].type = &fn_spec->args[1].type;
-    args[1].value = compile_alloca(c, args[1].type->llvm);
+    args[1].value = compile_alloca(c, compile_type(c, args[1].type));
     LLVMBuildStore(c->llvm_builder, data, args[1].value);
     LLVMBuildStore(
-        c->llvm_builder, count, LLVMBuildStructGEP2(c->llvm_builder, args[1].type->llvm, args[1].value, 1, ""));
+        c->llvm_builder,
+        count,
+        LLVMBuildStructGEP2(c->llvm_builder, compile_type(c, args[1].type), args[1].value, 1, ""));
 
-    args[1].value = LLVMBuildLoad2(c->llvm_builder, args[1].type->llvm, args[1].value, "");
+    args[1].value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, args[1].type), args[1].value, "");
     set_debug_pos(c, pos);
     compile_call(c, fn, args, len(args), false);
 }
@@ -1034,7 +1112,7 @@ compile_map_hash_float(Compiler *c, Pos pos, LLVMValueRef hasher, Type *value_ty
     args[0].value = hasher;
 
     args[1].type = value_type;
-    args[1].value = LLVMBuildLoad2(c->llvm_builder, value_type->llvm, value_ptr, "");
+    args[1].value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, value_type), value_ptr, "");
     set_debug_pos(c, pos);
     compile_call(c, fn, args, len(args), false);
 }
@@ -1114,7 +1192,7 @@ static void compile_map_hash(Compiler *c, Pos pos, LLVMValueRef hasher, Type *va
         assert(fn_spec->args_count >= 2);
         Typed_LLVM_Value *args = arena_alloc(&temp_arena, fn_spec->args_count * sizeof(*args));
         args[0].type = &fn_spec->args[0].type;
-        args[0].value = LLVMBuildLoad2(c->llvm_builder, args[0].type->llvm, value_ptr, "");
+        args[0].value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, args[0].type), value_ptr, "");
 
         args[1].type = &fn_spec->args[1].type;
         args[1].value = hasher;
@@ -1211,7 +1289,7 @@ static void compile_map_hash(Compiler *c, Pos pos, LLVMValueRef hasher, Type *va
         args[0].value = hasher;
 
         args[1].type = &fn_spec->args[1].type;
-        args[1].value = LLVMBuildLoad2(c->llvm_builder, args[1].type->llvm, value_ptr, "");
+        args[1].value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, args[1].type), value_ptr, "");
         set_debug_pos(c, pos);
         compile_call(c, fn, args, len(args), false);
     } break;
@@ -1270,8 +1348,10 @@ mec_check_bytes(Compiler *c, Map_Equal_Compiler *mec, LLVMValueRef lhs, LLVMValu
     LLVMValueRef args[3] = {lhs, rhs, count};
     assert(len(args) == fn_spec->args_count);
 
-    LLVMValueRef result = LLVMBuildCall2(c->llvm_builder, c->C__memcmp->node.type.llvm, fn, args, len(args), "");
-    result = LLVMBuildICmp(c->llvm_builder, LLVMIntEQ, result, LLVMConstNull(fn_spec->return_type->llvm), "");
+    LLVMValueRef result =
+        LLVMBuildCall2(c->llvm_builder, fn_signature(c, c->C__memcmp->node.type), fn, args, len(args), "");
+    result =
+        LLVMBuildICmp(c->llvm_builder, LLVMIntEQ, result, LLVMConstNull(compile_type(c, fn_spec->return_type)), "");
     mec_check_end(c, mec, result);
 }
 
@@ -1392,17 +1472,20 @@ compile_map_equal(Compiler *c, Map_Equal_Compiler *mec, LLVMValueRef lhs_ptr, LL
             assert(fn_spec->args_count >= 2);
             Typed_LLVM_Value *args = arena_alloc(&temp_arena, fn_spec->args_count * sizeof(*args));
             args[0].type = &fn_spec->args[0].type;
-            args[0].value = LLVMBuildLoad2(c->llvm_builder, args[0].type->llvm, lhs_ptr, "");
+            args[0].value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, args[0].type), lhs_ptr, "");
 
             args[1].type = &fn_spec->args[1].type;
-            args[1].value = LLVMBuildLoad2(c->llvm_builder, args[1].type->llvm, rhs_ptr, "");
+            args[1].value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, args[1].type), rhs_ptr, "");
 
             compile_optional_arguments(c, args, fn_spec, mec->pos);
             LLVMValueRef diff = compile_call(c, fn, args, fn_spec->args_count, false);
             arena_reset(&temp_arena, args);
 
             mec_check_end(
-                c, mec, LLVMBuildICmp(c->llvm_builder, LLVMIntEQ, diff, LLVMConstNull(fn_spec->return_type->llvm), ""));
+                c,
+                mec,
+                LLVMBuildICmp(
+                    c->llvm_builder, LLVMIntEQ, diff, LLVMConstNull(compile_type(c, fn_spec->return_type)), ""));
             return;
         }
     }
@@ -1574,7 +1657,7 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
             }
             assert(c->group_values.count == group_values_count_save + group_count * 2);
         } else {
-            lhs = LLVMBuildLoad2(c->llvm_builder, binary->lhs->type.llvm, ptr, "");
+            lhs = LLVMBuildLoad2(c->llvm_builder, compile_type(c, &binary->lhs->type), ptr, "");
         }
 
         const size_t group_values_rhs_start = c->group_values.count;
@@ -1692,7 +1775,7 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
         LLVMPositionBuilderAtEnd(c->llvm_builder, merge_block);
         LLVMValueRef      phi_values[] = {lhs, rhs};
         LLVMBasicBlockRef phi_blocks[] = {lhs_block, rhs_block};
-        LLVMValueRef      phi = LLVMBuildPhi(c->llvm_builder, n->type.llvm, "");
+        LLVMValueRef      phi = LLVMBuildPhi(c->llvm_builder, compile_type(c, &n->type), "");
         LLVMAddIncoming(phi, phi_values, phi_blocks, len(phi_values));
         return phi;
     }
@@ -1719,7 +1802,7 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
         LLVMPositionBuilderAtEnd(c->llvm_builder, merge_block);
         LLVMValueRef      phi_values[] = {lhs, rhs};
         LLVMBasicBlockRef phi_blocks[] = {lhs_block, rhs_block};
-        LLVMValueRef      phi = LLVMBuildPhi(c->llvm_builder, n->type.llvm, "");
+        LLVMValueRef      phi = LLVMBuildPhi(c->llvm_builder, compile_type(c, &n->type), "");
         LLVMAddIncoming(phi, phi_values, phi_blocks, len(phi_values));
         return phi;
     }
@@ -1734,8 +1817,8 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
             if (binary->rhs) {
                 hasher = compile_expr(c, binary->rhs, false);
             } else {
-                hasher = compile_alloca(c, c->hasher_type.llvm);
-                LLVMBuildStore(c->llvm_builder, LLVMConstNull(c->hasher_type.llvm), hasher);
+                hasher = compile_alloca(c, compile_type(c, &c->hasher_type));
+                LLVMBuildStore(c->llvm_builder, LLVMConstNull(compile_type(c, &c->hasher_type)), hasher);
             }
             compile_map_hash(c, pos, hasher, &binary->lhs->type, lhs);
 
@@ -1750,7 +1833,7 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
             Typed_LLVM_Value args[1] = {0};
             assert(len(args) == fn_spec->args_count);
             args[0].type = &fn_spec->args[0].type;
-            args[0].value = LLVMBuildLoad2(c->llvm_builder, args[0].type->llvm, hasher, "");
+            args[0].value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, args[0].type), hasher, "");
 
             set_debug_pos(c, pos);
             return compile_call(c, fn, args, len(args), false);
@@ -1762,15 +1845,15 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
 
             Map_Equal_Compiler mec = {0};
             mec.pos = pos;
-            mec.result = compile_alloca(c, n->type.llvm);
-            LLVMBuildStore(c->llvm_builder, LLVMConstInt(n->type.llvm, true, true), mec.result);
+            mec.result = compile_alloca(c, compile_type(c, &n->type));
+            LLVMBuildStore(c->llvm_builder, LLVMConstInt(compile_type(c, &n->type), true, true), mec.result);
             compile_map_equal(c, &mec, lhs, rhs, &binary->lhs->type);
 
             if (mec.end) {
                 LLVMBuildBr(c->llvm_builder, mec.end);
                 LLVMPositionBuilderAtEnd(c->llvm_builder, mec.end);
             }
-            return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, mec.result, "");
+            return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), mec.result, "");
         }
 
         unreachable();
@@ -1785,7 +1868,7 @@ LLVMValueRef compile_expr_binary(Compiler *c, Node_Binary *binary) {
 LLVMValueRef compile_expr_member(Compiler *c, Node_Member *member, bool ref) {
     Node *n = (Node *) member;
     if (member->is_enum) {
-        return LLVMConstInt(n->type.llvm, i64_from_int128(member->enum_value), type_is_signed(n->type));
+        return LLVMConstInt(compile_type(c, &n->type), i64_from_int128(member->enum_value), type_is_signed(n->type));
     }
 
     if (member->lhs->type.kind == TYPE_MODULE) {
@@ -1813,10 +1896,10 @@ LLVMValueRef compile_expr_member(Compiler *c, Node_Member *member, bool ref) {
 
         Type type = type_without_ref(member->lhs->type);
         compile_type(c, &type);
-        lhs_type = type.llvm;
+        lhs_type = compile_type(c, &type);
     } else {
         lhs = compile_expr(c, member->lhs, !member->method);
-        lhs_type = member->lhs->type.llvm;
+        lhs_type = compile_type(c, &member->lhs->type);
         set_debug_pos(c, n->token.pos);
     }
 
@@ -1835,10 +1918,10 @@ LLVMValueRef compile_expr_member(Compiler *c, Node_Member *member, bool ref) {
             for (size_t i = expected_ref; i + 1 < actual_ref; i++) {
                 value = LLVMBuildLoad2(c->llvm_builder, LLVMPointerTypeInContext(c->llvm_context, 0), value, "");
             }
-            value = LLVMBuildLoad2(c->llvm_builder, member->lhs->type.llvm, value, "");
+            value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, &member->lhs->type), value, "");
         }
 
-        member->method_receiver_llvm = value;
+        cg_set(c, member, value);
         return compile_fn(c, member->method);
     }
 
@@ -1848,48 +1931,50 @@ LLVMValueRef compile_expr_member(Compiler *c, Node_Member *member, bool ref) {
         Type        *element = member->lhs->type.spec.array.element;
         if (n->token.sv.count == 1) {
             LLVMValueRef indices[] = {LLVMConstInt(i32_type, swizzle_index(*n->token.sv.data), true)};
-            result = LLVMBuildGEP2(c->llvm_builder, element->llvm, lhs, indices, len(indices), "");
+            result = LLVMBuildGEP2(c->llvm_builder, compile_type(c, element), lhs, indices, len(indices), "");
         } else {
             LLVMValueRef *indices = arena_alloc(&temp_arena, n->token.sv.count * sizeof(*indices));
             for (size_t i = 0; i < n->token.sv.count; i++) {
                 indices[i] = LLVMConstInt(i32_type, swizzle_index(n->token.sv.data[i]), true);
             }
 
-            result = compile_alloca(c, n->type.llvm);
+            result = compile_alloca(c, compile_type(c, &n->type));
             if (type_is_compound(*element)) {
                 for (size_t i = 0; i < n->token.sv.count; i++) {
                     LLVMValueRef dst = result;
                     if (i) {
                         LLVMValueRef indices[] = {LLVMConstInt(i32_type, i, true)};
-                        dst = LLVMBuildGEP2(c->llvm_builder, element->llvm, dst, indices, len(indices), "");
+                        dst = LLVMBuildGEP2(c->llvm_builder, compile_type(c, element), dst, indices, len(indices), "");
                     }
 
-                    LLVMValueRef src = LLVMBuildGEP2(c->llvm_builder, element->llvm, lhs, &indices[i], 1, "");
-                    LLVMBuildStore(c->llvm_builder, LLVMBuildLoad2(c->llvm_builder, element->llvm, src, ""), dst);
+                    LLVMValueRef src =
+                        LLVMBuildGEP2(c->llvm_builder, compile_type(c, element), lhs, &indices[i], 1, "");
+                    LLVMBuildStore(
+                        c->llvm_builder, LLVMBuildLoad2(c->llvm_builder, compile_type(c, element), src, ""), dst);
                 }
             } else {
-                lhs = compile_vector_load(c, lhs, element->llvm, member->lhs->type.spec.array.count, lhs);
+                lhs = compile_vector_load(c, lhs, compile_type(c, element), member->lhs->type.spec.array.count, lhs);
                 lhs = LLVMBuildShuffleVector(
                     c->llvm_builder,
                     lhs,
                     LLVMGetUndef(LLVMTypeOf(lhs)),
                     LLVMConstVector(indices, n->token.sv.count),
                     "");
-                compile_vector_store(c, result, lhs, element->llvm, n->token.sv.count, result);
+                compile_vector_store(c, result, lhs, compile_type(c, element), n->token.sv.count, result);
             }
 
             arena_reset(&temp_arena, indices);
         }
 
-        return ref ? result : LLVMBuildLoad2(c->llvm_builder, n->type.llvm, result, "");
+        return ref ? result : LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), result, "");
     }
 
     if (member->lhs->type.kind == TYPE_UNION && member->lhs->type.spec.unionn->definition->is_c_union) {
-        return ref ? lhs : LLVMBuildLoad2(c->llvm_builder, n->type.llvm, lhs, "");
+        return ref ? lhs : LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), lhs, "");
     }
 
     if (member->is_trait) {
-        member->method_receiver_llvm = LLVMBuildLoad2(c->llvm_builder, c->llvm_trait_type, lhs, "");
+        cg_set(c, member, LLVMBuildLoad2(c->llvm_builder, c->llvm_trait_type, lhs, ""));
 
         LLVMTypeRef  ptr_type = LLVMPointerTypeInContext(c->llvm_context, 0);
         LLVMValueRef impl =
@@ -1999,7 +2084,7 @@ LLVMValueRef compile_expr_member(Compiler *c, Node_Member *member, bool ref) {
         if (ref) {
             return payload;
         }
-        return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, payload, "");
+        return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), payload, "");
     }
 
     if (member->lhs->type.kind == TYPE_ARRAY) {
@@ -2008,7 +2093,7 @@ LLVMValueRef compile_expr_member(Compiler *c, Node_Member *member, bool ref) {
             return lhs;
 
         case 1:
-            return LLVMConstInt(n->type.llvm, member->lhs->type.spec.array.count, type_is_signed(n->type));
+            return LLVMConstInt(compile_type(c, &n->type), member->lhs->type.spec.array.count, type_is_signed(n->type));
 
         default:
             unreachable();
@@ -2019,7 +2104,7 @@ LLVMValueRef compile_expr_member(Compiler *c, Node_Member *member, bool ref) {
     if (ref) {
         return ptr;
     }
-    return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, ptr, "");
+    return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), ptr, "");
 }
 
 LLVMValueRef compile_expr_interpolation(Compiler *c, Node_Interpolation *interpolation, bool ref) {
@@ -2036,9 +2121,11 @@ LLVMValueRef compile_expr_interpolation(Compiler *c, Node_Interpolation *interpo
             LLVMValueRef memory = compile_alloca(c, compile_type(c, &c->format_type));
             LLVMBuildStore(c->llvm_builder, compile_type_info(c, &c->interpolation_marker_type), memory);
             LLVMBuildStore(
-                c->llvm_builder, marker, LLVMBuildStructGEP2(c->llvm_builder, c->format_type.llvm, memory, 1, ""));
+                c->llvm_builder,
+                marker,
+                LLVMBuildStructGEP2(c->llvm_builder, compile_type(c, &c->format_type), memory, 1, ""));
 
-            da_push(&c->group_values, LLVMBuildLoad2(c->llvm_builder, c->format_type.llvm, memory, ""));
+            da_push(&c->group_values, LLVMBuildLoad2(c->llvm_builder, compile_type(c, &c->format_type), memory, ""));
         }
 
         ll_foreach(it, &interpolation->children) {
@@ -2067,7 +2154,7 @@ LLVMValueRef compile_expr_interpolation(Compiler *c, Node_Interpolation *interpo
 
     LLVMValueRef value = LLVMBuildLoad2(c->llvm_builder, c->llvm_slice_type, slice, "");
     assert(type_kind_eq(n->type, TYPE_UNION));
-    return compile_cast_to_union(c, n->type.llvm, 1 + interpolation->is_constant, value, ref);
+    return compile_cast_to_union(c, compile_type(c, &n->type), 1 + interpolation->is_constant, value, ref);
 }
 
 LLVMValueRef compile_expr_compound(Compiler *c, Node_Compound *compound, bool ref) {
@@ -2088,8 +2175,9 @@ LLVMValueRef compile_expr_compound(Compiler *c, Node_Compound *compound, bool re
             expr = ((Node_Binary *) expr)->rhs;
         }
 
-        LLVMValueRef memory = compile_alloca(c, n_type.llvm);
-        LLVMBuildStore(c->llvm_builder, expr ? compile_expr(c, expr, false) : LLVMConstNull(n_type.llvm), memory);
+        LLVMValueRef memory = compile_alloca(c, compile_type(c, &n_type));
+        LLVMBuildStore(
+            c->llvm_builder, expr ? compile_expr(c, expr, false) : LLVMConstNull(compile_type(c, &n_type)), memory);
         if (expr && type_is_union(n->type, true)) {
             const size_t total = compile_sizeof(c, &n->type);
             const size_t stored = compile_sizeof(c, &expr->type);
@@ -2105,11 +2193,11 @@ LLVMValueRef compile_expr_compound(Compiler *c, Node_Compound *compound, bool re
                     LLVMBuildGEP2(c->llvm_builder, i8, memory, indices, len(indices), ""));
             }
         }
-        return ref ? memory : LLVMBuildLoad2(c->llvm_builder, n_type.llvm, memory, "");
+        return ref ? memory : LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n_type), memory, "");
     }
 
-    LLVMValueRef memory = compile_alloca(c, n_type.llvm);
-    LLVMBuildStore(c->llvm_builder, LLVMConstNull(n_type.llvm), memory);
+    LLVMValueRef memory = compile_alloca(c, compile_type(c, &n_type));
+    LLVMBuildStore(c->llvm_builder, LLVMConstNull(compile_type(c, &n_type)), memory);
 
     size_t ordered_iota = 0;
     for (Node *iter = compound->children.head; iter; iter = iter->next) {
@@ -2125,9 +2213,9 @@ LLVMValueRef compile_expr_compound(Compiler *c, Node_Compound *compound, bool re
 
         LLVMValueRef ptr = NULL;
         if (n_type.kind == TYPE_STRUCT) {
-            ptr = LLVMBuildStructGEP2(c->llvm_builder, n_type.llvm, memory, it_iota, "");
+            ptr = LLVMBuildStructGEP2(c->llvm_builder, compile_type(c, &n_type), memory, it_iota, "");
         } else if (n_type.kind == TYPE_ARRAY) {
-            LLVMTypeRef  element_type = n_type.spec.array.element->llvm;
+            LLVMTypeRef  element_type = compile_type(c, n_type.spec.array.element);
             LLVMValueRef indices[] = {
                 LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), it_iota, true),
             };
@@ -2141,19 +2229,19 @@ LLVMValueRef compile_expr_compound(Compiler *c, Node_Compound *compound, bool re
     }
 
     if (n->type.kind == TYPE_SLICE) {
-        LLVMValueRef slice = compile_alloca(c, n->type.llvm);
+        LLVMValueRef slice = compile_alloca(c, compile_type(c, &n->type));
         LLVMBuildStore(c->llvm_builder, memory, slice);
         LLVMBuildStore(
             c->llvm_builder,
             LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), compound->slice_literal_array_count, true),
-            LLVMBuildStructGEP2(c->llvm_builder, n->type.llvm, slice, 1, ""));
+            LLVMBuildStructGEP2(c->llvm_builder, compile_type(c, &n->type), slice, 1, ""));
         memory = slice;
     }
 
     if (ref) {
         return memory;
     }
-    return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, memory, "");
+    return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), memory, "");
 }
 
 LLVMValueRef compile_expr_call(Compiler *c, Node_Call *call, bool ref) {
@@ -2173,13 +2261,15 @@ LLVMValueRef compile_expr_call(Compiler *c, Node_Call *call, bool ref) {
         case TYPE_CAST_NORMAL: {
             LLVMValueRef from_value = compile_expr(c, from, false);
             set_debug_pos(c, n->token.pos);
-            return compile_cast(c, from_value, n->type.llvm, type_is_signed(from->type), type_is_signed(n->type));
+            return compile_cast(
+                c, from_value, compile_type(c, &n->type), type_is_signed(from->type), type_is_signed(n->type));
         }
 
         case TYPE_CAST_TO_BOOL: {
             LLVMValueRef from_value = compile_expr(c, from, false);
             set_debug_pos(c, n->token.pos);
-            return LLVMBuildICmp(c->llvm_builder, LLVMIntNE, from_value, LLVMConstNull(from->type.llvm), "");
+            return LLVMBuildICmp(
+                c->llvm_builder, LLVMIntNE, from_value, LLVMConstNull(compile_type(c, &from->type)), "");
         }
 
         case TYPE_CAST_TO_TRAIT: {
@@ -2191,7 +2281,7 @@ LLVMValueRef compile_expr_call(Compiler *c, Node_Call *call, bool ref) {
         case TYPE_CAST_TO_UNION: {
             LLVMValueRef from_value = compile_expr(c, from, false);
             set_debug_pos(c, call->fn_source->token.pos);
-            return compile_cast_to_union(c, n->type.llvm, call->type_cast_union_index, from_value, ref);
+            return compile_cast_to_union(c, compile_type(c, &n->type), call->type_cast_union_index, from_value, ref);
         }
 
         case TYPE_CAST_ARRAY_TO_SLICE: {
@@ -2208,7 +2298,7 @@ LLVMValueRef compile_expr_call(Compiler *c, Node_Call *call, bool ref) {
                 LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), from->type.spec.array.count, true),
                 LLVMBuildStructGEP2(c->llvm_builder, c->llvm_slice_type, slice, 1, ""));
 
-            return ref ? slice : LLVMBuildLoad2(c->llvm_builder, n->type.llvm, slice, "");
+            return ref ? slice : LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), slice, "");
         }
 
         case TYPE_CAST_POINTER_TO_SLICE: {
@@ -2239,7 +2329,7 @@ LLVMValueRef compile_expr_call(Compiler *c, Node_Call *call, bool ref) {
             LLVMBuildStore(c->llvm_builder, data, slice);
             LLVMBuildStore(
                 c->llvm_builder, count, LLVMBuildStructGEP2(c->llvm_builder, c->llvm_slice_type, slice, 1, ""));
-            return ref ? slice : LLVMBuildLoad2(c->llvm_builder, n->type.llvm, slice, "");
+            return ref ? slice : LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), slice, "");
         }
 
         case TYPE_CAST_CSTRING_TO_STRING: {
@@ -2278,7 +2368,7 @@ LLVMValueRef compile_expr_call(Compiler *c, Node_Call *call, bool ref) {
 
             LLVMBuildStore(
                 c->llvm_builder, count, LLVMBuildStructGEP2(c->llvm_builder, c->llvm_slice_type, string, 1, ""));
-            return ref ? string : LLVMBuildLoad2(c->llvm_builder, n->type.llvm, string, "");
+            return ref ? string : LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), string, "");
         }
 
         default:
@@ -2303,8 +2393,8 @@ LLVMValueRef compile_expr_call(Compiler *c, Node_Call *call, bool ref) {
     if (call->fn->kind == NODE_MEMBER) {
         Node_Member *member = (Node_Member *) call->fn;
         if ((member->method || member->is_trait) && !member->lhs->type.is_meta) {
-            assert(member->method_receiver_llvm);
-            args[args_iota].value = member->method_receiver_llvm;
+            assert(cg_get(c, member));
+            args[args_iota].value = cg_get(c, member);
 
             assert(fn_spec->args_count);
             args[args_iota].type = &fn_spec->args[0].type;
@@ -2431,8 +2521,8 @@ LLVMValueRef compile_expr_call(Compiler *c, Node_Call *call, bool ref) {
         compile_type(c, &n->type);
         Type_Group *spec = &n->type.spec.group;
         for (size_t i = 0; i < spec->count; i++) {
-            LLVMValueRef ptr = LLVMBuildStructGEP2(c->llvm_builder, spec->llvm, result, i, "");
-            da_push(&c->group_values, LLVMBuildLoad2(c->llvm_builder, spec->data[i].llvm, ptr, ""));
+            LLVMValueRef ptr = LLVMBuildStructGEP2(c->llvm_builder, compile_type(c, &n->type), result, i, "");
+            da_push(&c->group_values, LLVMBuildLoad2(c->llvm_builder, compile_type(c, &spec->data[i]), ptr, ""));
         }
         result = NULL;
     }
@@ -2464,7 +2554,7 @@ LLVMValueRef compile_expr_index(Compiler *c, Node_Index *index, bool ref) {
             for (size_t i = expected_type->ref; i + 1 < index->lhs->type.ref; i++) {
                 lhs = LLVMBuildLoad2(c->llvm_builder, LLVMPointerTypeInContext(c->llvm_context, 0), lhs, "");
             }
-            lhs = LLVMBuildLoad2(c->llvm_builder, expected_type->llvm, lhs, "");
+            lhs = LLVMBuildLoad2(c->llvm_builder, compile_type(c, expected_type), lhs, "");
         }
 
         args[0].value = lhs;
@@ -2496,7 +2586,7 @@ LLVMValueRef compile_expr_index(Compiler *c, Node_Index *index, bool ref) {
             if (ref) {
                 return ptr;
             }
-            return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, ptr, "");
+            return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), ptr, "");
         }
     }
 
@@ -2625,9 +2715,9 @@ LLVMValueRef compile_expr_index(Compiler *c, Node_Index *index, bool ref) {
             }
         }
 
-        LLVMValueRef slice_data = LLVMBuildGEP2(c->llvm_builder, element_type->llvm, ptr, &a, 1, "");
+        LLVMValueRef slice_data = LLVMBuildGEP2(c->llvm_builder, compile_type(c, element_type), ptr, &a, 1, "");
         LLVMValueRef slice_count = LLVMBuildSub(c->llvm_builder, b, a, "");
-        LLVMValueRef slice_struct = compile_alloca(c, n->type.llvm);
+        LLVMValueRef slice_struct = compile_alloca(c, compile_type(c, &n->type));
         LLVMBuildStore(c->llvm_builder, slice_data, slice_struct);
         LLVMBuildStore(
             c->llvm_builder,
@@ -2638,7 +2728,7 @@ LLVMValueRef compile_expr_index(Compiler *c, Node_Index *index, bool ref) {
             return slice_struct;
         }
 
-        return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, slice_struct, "");
+        return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), slice_struct, "");
     }
 
     set_debug_pos(c, n->token.pos);
@@ -2687,12 +2777,12 @@ LLVMValueRef compile_expr_index(Compiler *c, Node_Index *index, bool ref) {
     } else {
         unreachable();
     }
-    ptr = LLVMBuildGEP2(c->llvm_builder, element_type->llvm, ptr, &a, 1, "");
+    ptr = LLVMBuildGEP2(c->llvm_builder, compile_type(c, element_type), ptr, &a, 1, "");
 
     if (ref) {
         return ptr;
     }
-    return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, ptr, "");
+    return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), ptr, "");
 }
 
 LLVMValueRef compile_expr_if(Compiler *c, Node_If *iff, bool ref) {
@@ -2727,7 +2817,7 @@ LLVMValueRef compile_expr_if(Compiler *c, Node_If *iff, bool ref) {
     LLVMPositionBuilderAtEnd(c->llvm_builder, merge_block);
     LLVMValueRef      phi_values[] = {consequence, antecedence};
     LLVMBasicBlockRef phi_blocks[] = {consequence_block, antecedence_block};
-    return llvm_build_phi(c, n->type.llvm, phi_values, phi_blocks, len(phi_blocks));
+    return llvm_build_phi(c, compile_type(c, &n->type), phi_values, phi_blocks, len(phi_blocks));
 }
 
 static_assert(COUNT_NODES == 35, "");
@@ -2756,14 +2846,23 @@ LLVMValueRef compile_expr_impl(Compiler *c, Node *n, bool ref) {
         Node_Embed *embed = (Node_Embed *) n;
         assert(embed->read);
 
-        if (!embed->llvm) {
-            embed->llvm = compile_const_value_into_memory(c, compile_string_into_const_value(c, embed->contents));
+        LLVMValueRef memory = cg_get(c, embed);
+        if (!memory) {
+            bool        owner = false;
+            const char *symbol = shared_symbol(c, embed, "__glos.embed", false, &owner);
+            if (owner) {
+                memory = compile_const_value_into_memory(c, compile_string_into_const_value(c, embed->contents));
+                publish_shared_global(memory, symbol);
+            } else {
+                memory = declare_shared_global(c, symbol, false);
+            }
+            cg_set(c, embed, memory);
         }
 
         if (ref) {
-            return embed->llvm;
+            return memory;
         }
-        return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, embed->llvm, "");
+        return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), memory, "");
     } break;
 
     case NODE_GROUP: {
@@ -2844,7 +2943,7 @@ static LLVMValueRef compile_auto_cast(Compiler *c, Node *n, LLVMValueRef result,
     case AUTO_CAST_TO_UNION: {
         n->type = auto_cast->to;
         compile_type(c, &n->type);
-        return compile_cast_to_union(c, n->type.llvm, auto_cast->union_index, result, ref);
+        return compile_cast_to_union(c, compile_type(c, &n->type), auto_cast->union_index, result, ref);
     }
 
     case AUTO_CAST_ARRAY_TO_SLICE: {
@@ -2868,7 +2967,7 @@ static LLVMValueRef compile_auto_cast(Compiler *c, Node *n, LLVMValueRef result,
         if (ref) {
             return slice;
         }
-        return LLVMBuildLoad2(c->llvm_builder, n->type.llvm, slice, "");
+        return LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), slice, "");
     }
 
     case AUTO_CAST_DYNAMIC_ARRAY_TO_SLICE: {
@@ -2879,7 +2978,7 @@ static LLVMValueRef compile_auto_cast(Compiler *c, Node *n, LLVMValueRef result,
 
         n->type = auto_cast->to;
         compile_type(c, &n->type);
-        return ref ? slice : LLVMBuildLoad2(c->llvm_builder, n->type.llvm, slice, "");
+        return ref ? slice : LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), slice, "");
     }
 
     case AUTO_CAST_SPLAT: {
@@ -2923,13 +3022,14 @@ static LLVMValueRef compile_auto_cast(Compiler *c, Node *n, LLVMValueRef result,
                     result = LLVMBuildShuffleVector(c->llvm_builder, inserted, undef_vector, mask, "");
                 }
 
-                compile_vector_store(c, memory, result, auto_cast->from.llvm, auto_cast->splat_count, memory);
+                compile_vector_store(
+                    c, memory, result, compile_type(c, &auto_cast->from), auto_cast->splat_count, memory);
                 arena_reset(&temp_arena, checkpoint);
             }
         }
 
         n->type = auto_cast->to;
-        return ref ? memory : LLVMBuildLoad2(c->llvm_builder, n->type.llvm, memory, "");
+        return ref ? memory : LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), memory, "");
     }
 
     default:

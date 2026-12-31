@@ -1,5 +1,6 @@
 #include "node.h"
 #include "basic.h"
+#include "thread.h"
 #include "unicode.h"
 #include <stdio.h>
 
@@ -27,7 +28,6 @@ void modules_free(Modules *ms) {
 
 Type type_with_ref(Type t, size_t ref) {
     t.ref = ref;
-    t.llvm = NULL;
     if (t.distinct && t.ref < t.distinct->node.type.ref) {
         t.distinct = NULL;
     }
@@ -36,7 +36,6 @@ Type type_with_ref(Type t, size_t ref) {
 
 Type type_without_ref(Type t) {
     t.ref = 0;
-    t.llvm = NULL;
     if (t.distinct && t.ref < t.distinct->node.type.ref) {
         t.distinct = NULL;
     }
@@ -45,7 +44,6 @@ Type type_without_ref(Type t) {
 
 void type_change_ref(Type *t, i64 change) {
     t->ref += change;
-    t->llvm = NULL;
     if (t->distinct && t->ref < t->distinct->node.type.ref) {
         t->distinct = NULL;
     }
@@ -1422,11 +1420,16 @@ void sb_push_fn_name(SB *sb, Node_Fn *fn, Module *module) {
     if (fn->defined_as) {
         sb_sprintf(sb, "." SV_Fmt, SV_Arg(fn->defined_as->node.token.sv));
     } else {
+        // Assigned lazily, possibly by several codegen threads
+        static Mutex  lock = MUTEX_INIT;
+        static size_t iota = 0;
+        mutex_lock(&lock);
         if (!fn->defined_as_anon_iota) {
-            static size_t iota = 0;
             fn->defined_as_anon_iota = ++iota;
         }
-        sb_sprintf(sb, ".anon.%zu", fn->defined_as_anon_iota);
+        const size_t anon_iota = fn->defined_as_anon_iota;
+        mutex_unlock(&lock);
+        sb_sprintf(sb, ".anon.%zu", anon_iota);
     }
 
     if (fn->monomorphs.count) {
@@ -1819,14 +1822,11 @@ Node_Fn *create_trait_method_wrapper(Arena *a, Node_Fn *fn, Type_Trait *trait, s
     wrapper_spec->args = arena_clone(a, wrapper_spec->args, wrapper_spec->args_count * sizeof(*wrapper_spec->args));
 
     wrapper_spec->args[0].type = (Type) {.kind = TYPE_TRAIT, .spec.trait = trait};
-    wrapper_spec->llvm = NULL;
     assert(wrapper_spec->variadics_kind != VARIADICS_UNTYPED);
 
     Node_Fn *wrapper_node = arena_clone(a, fn, sizeof(*fn));
     wrapper_node->node.token.pos = trait->methods[method_index].pos;
     wrapper_node->node.type.spec.fn = wrapper_spec;
-    wrapper_node->llvm = NULL;
-    wrapper_node->llvm_debug_scope = NULL;
     wrapper_node->wrapper = fn;
     wrapper_node->wrapper_for_trait = trait;
     wrapper_node->wrapper_signature = trait->methods[method_index].signature;

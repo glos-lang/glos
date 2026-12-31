@@ -29,32 +29,50 @@ void compile_var_def(Compiler *c, Node_Atom *it) {
         name = sv_from_cstr(arena_sprintf(&temp_arena, SV_Fmt "." SV_Fmt, SV_Arg(it->node.module->name), SV_Arg(name)));
     }
 
+    LLVMValueRef variable = NULL;
     if (it->definition_spec->is_local && !it->definition_spec->is_extern && !it->definition_spec->static_var_fn) {
-        it->definition_spec->llvm = compile_alloca(c, it->node.type.llvm);
-    } else {
+        variable = compile_alloca(c, compile_type(c, &it->node.type));
+    } else if (it->definition_spec->is_extern) {
         if (!link_as.count) {
             link_as = name;
         }
-        it->definition_spec->llvm = LLVMAddGlobal(c->llvm_module, it->node.type.llvm, link_as.data);
+        variable = LLVMGetNamedGlobal(c->llvm_module, link_as.data);
+        if (!variable) {
+            variable = LLVMAddGlobal(c->llvm_module, compile_type(c, &it->node.type), link_as.data);
+        }
+    } else {
+        const bool  exported = link_as.count != 0;
+        bool        owner = false;
+        const char *symbol =
+            shared_symbol(c, it->definition_spec, exported ? link_as.data : name.data, exported, &owner);
+
+        if (!owner) {
+            cg_set(c, it->definition_spec, declare_shared_global(c, symbol, it->definition_spec->is_thread));
+            arena_reset(&temp_arena, checkpoint);
+            return;
+        }
+
+        link_as = sv_from_cstr(symbol);
+        variable = LLVMAddGlobal(c->llvm_module, compile_type(c, &it->node.type), symbol);
     }
+    cg_set(c, it->definition_spec, variable);
 
     if (!it->definition_spec->is_extern) {
         LLVMMetadataRef var_debug_type = get_debug_for_type(c, &it->node.type);
         if (it->definition_spec->is_local && !it->definition_spec->static_var_fn) {
             if (!it->definition_spec->arg_index && !it->definition_spec->is_assigned) {
-                LLVMBuildStore(c->llvm_builder, LLVMConstNull(it->node.type.llvm), it->definition_spec->llvm);
+                LLVMBuildStore(c->llvm_builder, LLVMConstNull(compile_type(c, &it->node.type)), variable);
             }
             compile_local_var_debug(c, it, var_debug_type);
         } else {
             if (it->definition_spec->is_thread) {
-                LLVMSetThreadLocal(it->definition_spec->llvm, true);
+                LLVMSetThreadLocal(variable, true);
             }
 
             if (it->definition_spec->is_assigned) {
-                LLVMSetInitializer(
-                    it->definition_spec->llvm, compile_const_value(c, it->definition_spec->const_value, it->node.type));
+                LLVMSetInitializer(variable, compile_const_value(c, it->definition_spec->const_value, it->node.type));
             } else {
-                LLVMSetInitializer(it->definition_spec->llvm, LLVMConstNull(it->node.type.llvm));
+                LLVMSetInitializer(variable, LLVMConstNull(compile_type(c, &it->node.type)));
             }
 
             LLVMMetadataRef var_debug_metadata = LLVMDIBuilderCreateGlobalVariableExpression(
@@ -72,7 +90,7 @@ void compile_var_def(Compiler *c, Node_Atom *it) {
                 NULL,
                 0);
 
-            LLVMGlobalSetMetadata(it->definition_spec->llvm, 0, var_debug_metadata);
+            LLVMGlobalSetMetadata(variable, 0, var_debug_metadata);
         }
     }
 
@@ -105,7 +123,7 @@ void compile_local_var_debug(Compiler *c, Node_Atom *it, LLVMMetadataRef var_deb
             var_debug_type,
             false,
             0,
-            LLVMABIAlignmentOfType(c->llvm_target_data, it->node.type.llvm));
+            LLVMABIAlignmentOfType(c->llvm_target_data, compile_type(c, &it->node.type)));
     }
 
     LLVMMetadataRef var_pos_metadata = LLVMDIBuilderCreateDebugLocation(
@@ -115,7 +133,7 @@ void compile_local_var_debug(Compiler *c, Node_Atom *it, LLVMMetadataRef var_deb
     if (next_inst) {
         LLVMDIBuilderInsertDeclareRecordBefore(
             c->llvm_debug_builder,
-            it->definition_spec->llvm,
+            cg_get(c, it->definition_spec),
             var_debug_metadata,
             LLVMDIBuilderCreateExpression(c->llvm_debug_builder, NULL, 0),
             var_pos_metadata,
@@ -123,7 +141,7 @@ void compile_local_var_debug(Compiler *c, Node_Atom *it, LLVMMetadataRef var_deb
     } else {
         LLVMDIBuilderInsertDeclareRecordAtEnd(
             c->llvm_debug_builder,
-            it->definition_spec->llvm,
+            cg_get(c, it->definition_spec),
             var_debug_metadata,
             LLVMDIBuilderCreateExpression(c->llvm_debug_builder, NULL, 0),
             var_pos_metadata,
@@ -149,7 +167,7 @@ void compile_stmt_define(Compiler *c, Node_Define *define) {
     if (define->is_value_known_at_compile_time) {
         Node_Atom *lhs = NULL;
         while ((lhs = (Node_Atom *) node_iter((Node *) lhs, define->name))) {
-            if (!lhs->definition_spec->llvm) {
+            if (!cg_get(c, lhs->definition_spec)) {
                 compile_var_def(c, lhs);
             }
         }
@@ -163,12 +181,12 @@ void compile_stmt_define(Compiler *c, Node_Define *define) {
 
         Node_Atom *lhs = NULL;
         while ((lhs = (Node_Atom *) node_iter((Node *) lhs, define->name))) {
-            if (!lhs->definition_spec->llvm) {
+            if (!cg_get(c, lhs->definition_spec)) {
                 compile_var_def(c, lhs);
             }
 
             if (define->expr) {
-                vars[lhs->definition_spec->group_index] = lhs->definition_spec->llvm;
+                vars[lhs->definition_spec->group_index] = cg_get(c, lhs->definition_spec);
             }
         }
 
@@ -222,17 +240,20 @@ void compile_stmt_block(Compiler *c, Node_Block *block) {
 static void compile_context_replace(Compiler *c, Context_Replace replace) {
     LLVMValueRef real = compile_ident(c, (Node *) replace.to, replace.to->definition, true);
     if (replace.from->node.type.kind == TYPE_TRAIT) {
-        replace.to->ghost_llvm = LLVMBuildLoad2(
-            c->llvm_builder,
-            LLVMPointerTypeInContext(c->llvm_context, 0),
-            LLVMBuildStructGEP2(c->llvm_builder, c->llvm_trait_type, real, 1, ""),
-            "");
+        cg_set(
+            c,
+            replace.to,
+            LLVMBuildLoad2(
+                c->llvm_builder,
+                LLVMPointerTypeInContext(c->llvm_context, 0),
+                LLVMBuildStructGEP2(c->llvm_builder, c->llvm_trait_type, real, 1, ""),
+                ""));
     } else if (replace.from->node.type.kind == TYPE_ERROR) {
-        replace.to->ghost_llvm = real;
+        cg_set(c, replace.to, real);
     } else {
         LLVMTypeRef  i64_type = LLVMInt64TypeInContext(c->llvm_context);
         LLVMValueRef indices[] = {LLVMConstInt(i64_type, 1, true)};
-        replace.to->ghost_llvm = LLVMBuildGEP2(c->llvm_builder, i64_type, real, indices, len(indices), "");
+        cg_set(c, replace.to, LLVMBuildGEP2(c->llvm_builder, i64_type, real, indices, len(indices), ""));
     }
 }
 
@@ -359,7 +380,7 @@ void compile_stmt_for(Compiler *c, Node_For *forr) {
                 assignees = arena_alloc(&temp_arena, assignees_count * sizeof(*assignees));
                 assignees[0].type = &range->node.type;
 
-                iterator_type = assignees[0].type->llvm;
+                iterator_type = compile_type(c, assignees[0].type);
             }
 
             bool is_ascending = true;
@@ -400,10 +421,12 @@ void compile_stmt_for(Compiler *c, Node_For *forr) {
                     compile_optional_arguments(c, args, fn_spec, range->node.token.pos);
 
                     LLVMValueRef result = undo_load(compile_call(c, fn, args, fn_spec->args_count, false));
-                    LLVMTypeRef  result_type = fn_spec->return_type->llvm;
+                    LLVMTypeRef  result_type = compile_type(c, fn_spec->return_type);
                     for (size_t i = 0; i < fn_spec->returns_count; i++) {
                         LLVMValueRef ptr = LLVMBuildStructGEP2(c->llvm_builder, result_type, result, i, "");
-                        da_push(&c->group_values, LLVMBuildLoad2(c->llvm_builder, fn_spec->returns[i].llvm, ptr, ""));
+                        da_push(
+                            &c->group_values,
+                            LLVMBuildLoad2(c->llvm_builder, compile_type(c, &fn_spec->returns[i]), ptr, ""));
                     }
                 }
 
@@ -448,7 +471,8 @@ void compile_stmt_for(Compiler *c, Node_For *forr) {
                         //     data:  rawptr
                         //     count: s64
                         //
-                        count = LLVMBuildStructGEP2(c->llvm_builder, iterable_type.llvm, iterable_a, 1, "");
+                        count =
+                            LLVMBuildStructGEP2(c->llvm_builder, compile_type(c, &iterable_type), iterable_a, 1, "");
                         count = LLVMBuildLoad2(c->llvm_builder, i64, count, "");
                         iterable_a = LLVMBuildLoad2(
                             c->llvm_builder, LLVMPointerTypeInContext(c->llvm_context, 0), iterable_a, "");
@@ -498,10 +522,10 @@ void compile_stmt_for(Compiler *c, Node_For *forr) {
                 size_t     iota = 0;
                 Node_Atom *it = NULL;
                 while ((it = (Node_Atom *) node_iter((Node *) it, define->name))) {
-                    if (!it->definition_spec->llvm) {
+                    if (!cg_get(c, it->definition_spec)) {
                         compile_var_def(c, it);
                     }
-                    assignees[iota].value = it->definition_spec->llvm;
+                    assignees[iota].value = cg_get(c, it->definition_spec);
                     iota++;
                 }
             } else if (forr->init->kind == NODE_BINARY && forr->init->token.kind == TOKEN_SET) {
@@ -523,7 +547,7 @@ void compile_stmt_for(Compiler *c, Node_For *forr) {
                     if (assignees[i].value) {
                         LLVMValueRef value = c->group_values.data[group_values_count_save + i];
                         if (reference_directive && reference_directive->token.as.integer == i) {
-                            value = LLVMBuildLoad2(c->llvm_builder, assignees[i].type->llvm, value, "");
+                            value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, assignees[i].type), value, "");
                             reference_directive = reference_directive->next;
                         }
                         LLVMBuildStore(c->llvm_builder, value, assignees[i].value);
@@ -542,11 +566,11 @@ void compile_stmt_for(Compiler *c, Node_For *forr) {
                         compile_type(c, &element_type);
                     }
 
-                    LLVMValueRef element =
-                        LLVMBuildGEP2(c->llvm_builder, element_type.llvm, iterable_a, &iterator_loaded, 1, "");
+                    LLVMValueRef element = LLVMBuildGEP2(
+                        c->llvm_builder, compile_type(c, &element_type), iterable_a, &iterator_loaded, 1, "");
 
                     if (!iterable_node_a->type.ref) {
-                        element = LLVMBuildLoad2(c->llvm_builder, element_type.llvm, element, "");
+                        element = LLVMBuildLoad2(c->llvm_builder, compile_type(c, &element_type), element, "");
                     }
 
                     LLVMBuildStore(c->llvm_builder, element, assignees[1].value);
@@ -666,7 +690,7 @@ void compile_stmt_switch(Compiler *c, Node_Switch *sw) {
                     compile_arith_op(c, &sw->expr->type, expr, value, n, sw->compare_overload, TOKEN_EQ);
                 if (expr_load_ptr) {
                     // The call compilation erased this load
-                    expr = LLVMBuildLoad2(c->llvm_builder, sw->expr->type.llvm, expr_load_ptr, "");
+                    expr = LLVMBuildLoad2(c->llvm_builder, compile_type(c, &sw->expr->type), expr_load_ptr, "");
                 }
 
                 LLVMBasicBlockRef next = LLVMAppendBasicBlockInContext(c->llvm_context, c->llvm_fn, "");

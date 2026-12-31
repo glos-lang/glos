@@ -64,8 +64,9 @@ LLVMMetadataRef get_scope_of_definition(Compiler *c, Node *node, Node_Fn *define
         return get_debug_file(c, node->token.pos.path);
     }
 
-    assert(defined_in->llvm_debug_scope);
-    return defined_in->llvm_debug_scope;
+    // The parent function may be getting compiled into another module
+    LLVMMetadataRef scope = cg_get_debug(c, defined_in);
+    return scope ? scope : get_debug_file(c, node->token.pos.path);
 }
 
 void set_debug_pos(Compiler *c, Pos pos) {
@@ -203,17 +204,17 @@ void compile_panic(Compiler *c, Pos pos, Contract_Panic panic, LLVMValueRef v1, 
     LLVMTypeRef  i64 = LLVMInt64TypeInContext(c->llvm_context);
     LLVMValueRef zero = LLVMConstNull(i64);
 
-    LLVMValueRef location = compile_alloca(c, c->source_code_location_type.llvm);
+    LLVMValueRef location = compile_alloca(c, compile_type(c, &c->source_code_location_type));
     LLVMBuildStore(c->llvm_builder, compile_string_into_const_value(c, sv_from_cstr(pos.path)), location);
     LLVMBuildStore(
         c->llvm_builder,
         LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), pos.row + 1, true),
-        LLVMBuildStructGEP2(c->llvm_builder, c->source_code_location_type.llvm, location, 1, ""));
+        LLVMBuildStructGEP2(c->llvm_builder, compile_type(c, &c->source_code_location_type), location, 1, ""));
 
     LLVMBuildStore(
         c->llvm_builder,
         LLVMConstInt(LLVMInt64TypeInContext(c->llvm_context), pos.col + 1, true),
-        LLVMBuildStructGEP2(c->llvm_builder, c->source_code_location_type.llvm, location, 2, ""));
+        LLVMBuildStructGEP2(c->llvm_builder, compile_type(c, &c->source_code_location_type), location, 2, ""));
 
     LLVMValueRef args[] = {
         LLVMConstInt(i64, panic, true),
@@ -224,7 +225,7 @@ void compile_panic(Compiler *c, Pos pos, Contract_Panic panic, LLVMValueRef v1, 
     };
 
     set_debug_pos(c, pos);
-    LLVMBuildCall2(c->llvm_builder, fn.type->llvm, fn.value, args, len(args), "");
+    LLVMBuildCall2(c->llvm_builder, fn_signature(c, *fn.type), fn.value, args, len(args), "");
     LLVMBuildUnreachable(c->llvm_builder);
 }
 
@@ -299,25 +300,26 @@ static LLVMValueRef compile_arith_op_for_array_element(
 
     LLVMValueRef iota_a = a;
     if (op.flat_array_count > iota_window) {
-        iota_a = LLVMBuildGEP2(c->llvm_builder, element->llvm, iota_a, &iota, 1, "");
+        iota_a = LLVMBuildGEP2(c->llvm_builder, compile_type(c, element), iota_a, &iota, 1, "");
     }
 
     if (op.fn) {
-        iota_a = LLVMBuildLoad2(c->llvm_builder, LLVMArrayType(element->llvm, iota_elements), iota_a, "");
+        iota_a = LLVMBuildLoad2(c->llvm_builder, LLVMArrayType(compile_type(c, element), iota_elements), iota_a, "");
     } else {
-        iota_a = compile_vector_load(c, iota_a, element->llvm, iota_elements, a);
+        iota_a = compile_vector_load(c, iota_a, compile_type(c, element), iota_elements, a);
     }
 
     if (b) {
         LLVMValueRef iota_b = b;
         if (op.flat_array_count > iota_window) {
-            iota_b = LLVMBuildGEP2(c->llvm_builder, element->llvm, iota_b, &iota, 1, "");
+            iota_b = LLVMBuildGEP2(c->llvm_builder, compile_type(c, element), iota_b, &iota, 1, "");
         }
 
         if (op.fn) {
-            iota_b = LLVMBuildLoad2(c->llvm_builder, LLVMArrayType(element->llvm, iota_elements), iota_b, "");
+            iota_b =
+                LLVMBuildLoad2(c->llvm_builder, LLVMArrayType(compile_type(c, element), iota_elements), iota_b, "");
         } else {
-            iota_b = compile_vector_load(c, iota_b, element->llvm, iota_elements, b);
+            iota_b = compile_vector_load(c, iota_b, compile_type(c, element), iota_elements, b);
         }
 
         if (op.fn) {
@@ -392,9 +394,9 @@ static LLVMValueRef compile_arith_op_for_array_element(
 
             if (token_kind == TOKEN_SUB) {
                 args[0].type = &fn_spec->args[0].type;
-                args[0].value = compile_alloca(c, args[0].type->llvm);
-                LLVMBuildStore(c->llvm_builder, LLVMConstNull(args[0].type->llvm), args[0].value);
-                args[0].value = LLVMBuildLoad2(c->llvm_builder, args[0].type->llvm, args[0].value, "");
+                args[0].value = compile_alloca(c, compile_type(c, args[0].type));
+                LLVMBuildStore(c->llvm_builder, LLVMConstNull(compile_type(c, args[0].type)), args[0].value);
+                args[0].value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, args[0].type), args[0].value, "");
 
                 args[1].type = &fn_spec->args[1].type;
                 args[1].value = iota_a;
@@ -427,13 +429,13 @@ static LLVMValueRef compile_arith_op_for_array_element(
     if (bop.i || token_kind == TOKEN_BNOT) {
         LLVMValueRef iota_store = *result;
         if (op.flat_array_count > iota_window) {
-            iota_store = LLVMBuildGEP2(c->llvm_builder, element->llvm, iota_store, &iota, 1, "");
+            iota_store = LLVMBuildGEP2(c->llvm_builder, compile_type(c, element), iota_store, &iota, 1, "");
         }
 
         if (op.fn) {
             LLVMBuildStore(c->llvm_builder, iota_result, iota_store);
         } else {
-            compile_vector_store(c, iota_store, iota_result, element->llvm, iota_elements, *result);
+            compile_vector_store(c, iota_store, iota_result, compile_type(c, element), iota_elements, *result);
         }
     } else if (bcmp.i) {
         *result = LLVMBuildAnd(c->llvm_builder, *result, iota_result, "");
@@ -502,7 +504,7 @@ LLVMValueRef compile_arith_op(
         size_t iota_window = 1;
         if (!op.fn) {
             // 256-bit (32 byte) vector arithmetics is supported on most 64-bit processors.
-            iota_window = 32 / LLVMABISizeOfType(c->llvm_target_data, element->llvm);
+            iota_window = 32 / LLVMABISizeOfType(c->llvm_target_data, compile_type(c, element));
         }
 
         a = undo_load(a);
@@ -613,9 +615,9 @@ LLVMValueRef compile_arith_op(
             args[1].type = &fn_spec->args[1].type;
         } else {
             args[0].type = &fn_spec->args[0].type;
-            args[0].value = compile_alloca(c, args[0].type->llvm);
-            LLVMBuildStore(c->llvm_builder, LLVMConstNull(args[0].type->llvm), args[0].value);
-            args[0].value = LLVMBuildLoad2(c->llvm_builder, args[0].type->llvm, args[0].value, "");
+            args[0].value = compile_alloca(c, compile_type(c, args[0].type));
+            LLVMBuildStore(c->llvm_builder, LLVMConstNull(compile_type(c, args[0].type)), args[0].value);
+            args[0].value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, args[0].type), args[0].value, "");
 
             args[1].type = &fn_spec->args[1].type;
             args[1].value = a;
@@ -663,7 +665,7 @@ LLVMValueRef compile_arith_op(
         }
 
         if (is_pointer_arithmetic) {
-            result = LLVMBuildIntToPtr(c->llvm_builder, result, type->llvm, "");
+            result = LLVMBuildIntToPtr(c->llvm_builder, result, compile_type(c, type), "");
         }
         return result;
     }

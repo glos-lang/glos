@@ -307,6 +307,7 @@ static void build_glos(Cmd *cmd, size_t nprocs) {
         "src/compiler/compiler.h",
 
         "src/lld.h",
+        "src/thread.h",
     };
 
     static const char *sources[] = {
@@ -320,6 +321,7 @@ static void build_glos(Cmd *cmd, size_t nprocs) {
         "src/lexer.c",
         "src/parser.c",
 
+        "src/thread.c",
         "src/context.c",
         "src/checker/utils.c",
         "src/checker/type_assertions.c",
@@ -333,6 +335,7 @@ static void build_glos(Cmd *cmd, size_t nprocs) {
         "src/checker/stmt.c",
         "src/checker.c",
 
+        "src/compiler/shared.c",
         "src/compiler/utils.c",
         "src/compiler/type.c",
         "src/compiler/rtti.c",

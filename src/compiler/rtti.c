@@ -24,14 +24,27 @@ static void compile_type_info_init(Compiler *c, Type_Info_Compiler *tic, Type *t
             tic->type_info = ht_set(&c->type_info_cache, *type, (Type_Info) {0});
         }
         assert(tic->type_info);
-        tic->type_info->value = LLVMAddGlobal(c->llvm_module, c->type_info_type.llvm, "");
+
+        bool        owner = false;
+        const char *symbol = shared_type_info_symbol(c, *type, &owner);
+        if (!owner) {
+            // Another module has it
+            tic->type_info->value = declare_shared_global(c, symbol, false);
+            tic->done = tic->type_info->value;
+            return;
+        }
+
+        tic->symbol = symbol;
+        tic->type_info->value = LLVMAddGlobal(c->llvm_module, compile_type(c, &c->type_info_type), "");
     }
 
     tic->ti_fields[tic->ti_fields_iota++] = LLVMConstInt(
-        LLVMInt64TypeInContext(c->llvm_context), LLVMABISizeOfType(c->llvm_target_data, type->llvm), false);
+        LLVMInt64TypeInContext(c->llvm_context), LLVMABISizeOfType(c->llvm_target_data, compile_type(c, type)), false);
 
     tic->ti_fields[tic->ti_fields_iota++] = LLVMConstInt(
-        LLVMInt64TypeInContext(c->llvm_context), LLVMABIAlignmentOfType(c->llvm_target_data, type->llvm), false);
+        LLVMInt64TypeInContext(c->llvm_context),
+        LLVMABIAlignmentOfType(c->llvm_target_data, compile_type(c, type)),
+        false);
 
     const void *checkpoint = arena_alloc(&temp_arena, 0);
 
@@ -206,7 +219,9 @@ static void compile_type_info_variant(Compiler *c, Type_Info_Compiler *tic) {
 
                 Type_Info_Compiler tic = {0};
                 compile_type_info_init(c, &tic, &it->type);
-                compile_type_info_fn(c, &tic, true);
+                if (!tic.done) {
+                    compile_type_info_fn(c, &tic, true);
+                }
                 types[i] = compile_type_info_finalize(c, &tic);
             }
 
@@ -352,11 +367,11 @@ static LLVMValueRef compile_type_info_finalize(Compiler *c, Type_Info_Compiler *
     tic->ti_fields[tic->ti_fields_iota++] =
         LLVMConstStructInContext(c->llvm_context, tic->tiv_fields, tic->tiv_fields_iota, false);
 
-    tic->type_info = ht_get(&c->type_info_cache, *tic->type);
+    // The checker records which types have a custom format function
+    Type_Info *program_type_info = ht_get(&c->program->type_info_cache, *tic->type);
     tic->ti_fields[tic->ti_fields_iota++] = //
-        tic->type_info->format              //
-            ? compile_fn(c, tic->type_info->format)
-            : LLVMConstNull(LLVMPointerTypeInContext(c->llvm_context, 0));
+        program_type_info && program_type_info->format ? compile_fn(c, program_type_info->format)
+                                                       : LLVMConstNull(LLVMPointerTypeInContext(c->llvm_context, 0));
     tic->type_info = ht_get(&c->type_info_cache, *tic->type);
 
     LLVMValueRef real = compile_const_value_into_memory(
@@ -364,6 +379,7 @@ static LLVMValueRef compile_type_info_finalize(Compiler *c, Type_Info_Compiler *
 
     LLVMReplaceAllUsesWith(tic->type_info->value, real);
     LLVMDeleteGlobal(tic->type_info->value);
+    publish_shared_global(real, tic->symbol);
     tic->type_info->value = real;
     tic->done = real;
     return real;

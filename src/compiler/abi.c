@@ -153,7 +153,7 @@ static void split_type_into_qwords(Compiler *c, QWords *words, const Type *type,
         if (spec->count > 4) {
             put_raw_bytes_into_words(c, words, offset, size);
         } else {
-            const size_t element_size = LLVMABISizeOfType(c->llvm_target_data, spec->element->llvm);
+            const size_t element_size = LLVMABISizeOfType(c->llvm_target_data, compile_type(c, spec->element));
             for (size_t i = 0; i < spec->count; i++) {
                 split_type_into_qwords(c, words, spec->element, offset + i * element_size, element_size);
             }
@@ -178,7 +178,7 @@ static void split_type_into_qwords(Compiler *c, QWords *words, const Type *type,
         for (size_t i = 0; i < spec->count; i++) {
             const Type *it = &spec->data[i];
             split_type_into_qwords(
-                c, words, it, offset + spec->offsets[i], LLVMABISizeOfType(c->llvm_target_data, it->llvm));
+                c, words, it, offset + spec->offsets[i], LLVMABISizeOfType(c->llvm_target_data, compile_type(c, it)));
         }
     } break;
 
@@ -200,7 +200,7 @@ static inline bool llvm_type_is_2xfloat(LLVMTypeRef type) {
 
 ABI_Info get_abi_info_for_type(Compiler *c, Type *type, bool is_arg) {
     size_t   size = compile_sizeof(c, type);
-    ABI_Info info = {.type = type->llvm};
+    ABI_Info info = {.type = compile_type(c, type)};
 
 #ifdef PLATFORM_X86_64_LINUX
     if (size > 16) {
@@ -280,7 +280,7 @@ ABI_Info get_abi_info_for_type(Compiler *c, Type *type, bool is_arg) {
                 words.types[0] = LLVMArrayType(LLVMDoubleTypeInContext(c->llvm_context), words.count);
             } else {
                 // Original for return types
-                words.types[0] = type->llvm;
+                words.types[0] = compile_type(c, type);
             }
             words.count = 1;
             goto end;
@@ -304,7 +304,7 @@ ABI_Info get_abi_info_for_type(Compiler *c, Type *type, bool is_arg) {
                 words.types[0] = LLVMArrayType(t0, 1);
             } else {
                 // Original for return types
-                words.types[0] = type->llvm;
+                words.types[0] = compile_type(c, type);
             }
             goto end;
         }
@@ -312,7 +312,7 @@ ABI_Info get_abi_info_for_type(Compiler *c, Type *type, bool is_arg) {
         if (llvm_type_is_2xfloat(t0)) {
             if (!is_arg) {
                 // Original for return types
-                words.types[0] = type->llvm;
+                words.types[0] = compile_type(c, type);
             }
             goto end;
         }
@@ -329,7 +329,7 @@ ABI_Info get_abi_info_for_type(Compiler *c, Type *type, bool is_arg) {
                 words.types[0] = LLVMArrayType(LLVMFloatTypeInContext(c->llvm_context), 3);
             } else {
                 // Original for return types
-                words.types[0] = type->llvm;
+                words.types[0] = compile_type(c, type);
             }
             words.count = 1;
             goto end;
@@ -341,7 +341,7 @@ ABI_Info get_abi_info_for_type(Compiler *c, Type *type, bool is_arg) {
                 words.types[0] = LLVMArrayType(LLVMFloatTypeInContext(c->llvm_context), 4);
             } else {
                 // Original for return types
-                words.types[0] = type->llvm;
+                words.types[0] = compile_type(c, type);
             }
             words.count = 1;
             goto end;
@@ -447,20 +447,12 @@ void compile_call_begin(Compiler *c, Call_Compiler *call, Typed_LLVM_Value fn, s
 
     assert(fn.type->kind == TYPE_FN);
     call->fn_spec = fn.type->spec.fn;
-    if (!call->fn_spec->llvm) {
-        ABI abi = {0};
-        abi.args_count = call->fn_spec->args_count;
-        abi.args = arena_alloc(&temp_arena, abi.args_count * sizeof(*abi.args));
-        compile_fn_type(c, *fn.type, &abi);
-    }
-
-    call->fn_type_llvm_save = fn.type->llvm;
-    fn.type->llvm = call->fn_spec->llvm;
+    call->fn_type = fn_signature(c, *fn.type);
     call->arg_values_start = c->arg_values.count;
 
     call->return_info = get_abi_info_for_type(c, call->fn_spec->return_type, false);
     if (!call->return_info.direct_types_count) {
-        da_push(&c->arg_values, compile_alloca(c, call->fn_spec->return_type->llvm));
+        da_push(&c->arg_values, compile_alloca(c, compile_type(c, call->fn_spec->return_type)));
     }
     call->args_info = arena_alloc(&temp_arena, args_count * sizeof(*call->args_info));
     call->fn = fn;
@@ -479,7 +471,7 @@ void compile_call_arg(Compiler *c, Call_Compiler *call, size_t arg_index, Typed_
 #ifdef PLATFORM_X86_64_LINUX
         expr = undo_load(expr);
 #else
-        LLVMValueRef temp = compile_alloca(c, arg->type->llvm);
+        LLVMValueRef temp = compile_alloca(c, compile_type(c, arg->type));
         LLVMBuildStore(c->llvm_builder, expr, temp);
         expr = temp;
 #endif // PLATFORM_X86_64_LINUX
@@ -552,7 +544,7 @@ LLVMValueRef compile_call_finalize(Compiler *c, Call_Compiler *call, bool raw, b
     LLVMSetCurrentDebugLocation2(c->llvm_builder, call->debug_pos);
     LLVMValueRef result = LLVMBuildCall2(
         c->llvm_builder,
-        call->fn.type->llvm,
+        call->fn_type,
         call->fn.value,
         &c->arg_values.data[call->arg_values_start],
         c->arg_values.count - call->arg_values_start,
@@ -566,19 +558,19 @@ LLVMValueRef compile_call_finalize(Compiler *c, Call_Compiler *call, bool raw, b
         switch (call->return_info.direct_types_count) {
         case 0: {
             memory = c->arg_values.data[call->arg_values_start + args_iota++];
-            LLVMAttributeRef sret =
-                LLVMCreateTypeAttribute(c->llvm_context, c->llvm_attribute_sret, call->fn_spec->return_type->llvm);
+            LLVMAttributeRef sret = LLVMCreateTypeAttribute(
+                c->llvm_context, c->llvm_attribute_sret, compile_type(c, call->fn_spec->return_type));
             LLVMAddCallSiteAttribute(result, args_iota, sret);
         } break;
 
         case 1:
             if (!raw && !call->return_info.is_empty) {
-                memory = compile_alloca(c, call->fn_spec->return_type->llvm);
+                memory = compile_alloca(c, compile_type(c, call->fn_spec->return_type));
 
                 LLVMTypeRef  abi_type = call->return_info.direct_types[0];
                 const size_t abi_size = LLVMABISizeOfType(c->llvm_target_data, abi_type);
 
-                LLVMTypeRef  expr_type = call->fn_spec->return_type->llvm;
+                LLVMTypeRef  expr_type = compile_type(c, call->fn_spec->return_type);
                 const size_t expr_size = LLVMABISizeOfType(c->llvm_target_data, expr_type);
                 if (abi_size > expr_size) {
                     LLVMValueRef expr = compile_alloca(c, abi_type);
@@ -598,7 +590,7 @@ LLVMValueRef compile_call_finalize(Compiler *c, Call_Compiler *call, bool raw, b
 
         case 2:
             if (!raw) {
-                memory = compile_alloca(c, call->fn_spec->return_type->llvm);
+                memory = compile_alloca(c, compile_type(c, call->fn_spec->return_type));
 
                 LLVMTypeRef type = LLVMStructTypeInContext(
                     c->llvm_context, call->return_info.direct_types, call->return_info.direct_types_count, false);
@@ -639,13 +631,12 @@ LLVMValueRef compile_call_finalize(Compiler *c, Call_Compiler *call, bool raw, b
     c->arg_values.count = call->arg_values_start;
     arena_reset(&temp_arena, call->checkpoint);
 
-    call->fn.type->llvm = call->fn_type_llvm_save;
     if (memory) {
         if (ref) {
             return memory;
         }
 
-        return LLVMBuildLoad2(c->llvm_builder, call->fn_spec->return_type->llvm, memory, "");
+        return LLVMBuildLoad2(c->llvm_builder, compile_type(c, call->fn_spec->return_type), memory, "");
     }
     return result;
 }
@@ -666,13 +657,13 @@ void compile_return(Compiler *c, Node *n, LLVMValueRef value, const size_t group
             const size_t count = n->type.spec.group.count;
             assert(c->group_values.count == group_values_count_save + count);
 
-            LLVMValueRef memory = compile_alloca(c, n->type.llvm);
+            LLVMValueRef memory = compile_alloca(c, compile_type(c, &n->type));
             for (size_t i = 0; i < count; i++) {
                 LLVMValueRef value = c->group_values.data[group_values_count_save + i];
-                LLVMValueRef ptr = LLVMBuildStructGEP2(c->llvm_builder, n->type.llvm, memory, i, "");
+                LLVMValueRef ptr = LLVMBuildStructGEP2(c->llvm_builder, compile_type(c, &n->type), memory, i, "");
                 LLVMBuildStore(c->llvm_builder, value, ptr);
             }
-            value = LLVMBuildLoad2(c->llvm_builder, n->type.llvm, memory, "");
+            value = LLVMBuildLoad2(c->llvm_builder, compile_type(c, &n->type), memory, "");
         }
 
         static_assert(ABI_DIRECT_TYPES_MAX == 2, "");
@@ -761,11 +752,12 @@ void compile_return_error(Compiler *c, Node *n, LLVMValueRef error) {
         switch (abi.direct_types_count) {
         case 0: {
             LLVMValueRef memory = LLVMGetParam(c->llvm_fn, 0);
-            LLVMBuildStore(c->llvm_builder, LLVMConstNull(n->type.llvm), memory);
+            LLVMBuildStore(c->llvm_builder, LLVMConstNull(compile_type(c, &n->type)), memory);
             LLVMBuildStore(
                 c->llvm_builder,
                 error,
-                LLVMBuildStructGEP2(c->llvm_builder, n->type.llvm, memory, n->type.spec.group.count - 1, ""));
+                LLVMBuildStructGEP2(
+                    c->llvm_builder, compile_type(c, &n->type), memory, n->type.spec.group.count - 1, ""));
             LLVMBuildRetVoid(c->llvm_builder);
         } break;
 

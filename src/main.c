@@ -25,6 +25,7 @@ static void usage(FILE *f) {
         {"R", "             Run the program in the parent directory of the input"},
         {"o", "OUTPUT       Set the output path"},
         {"O", "LEVEL        Set the optimization level [0: None (Default), 1: Less, 2: Medium, 3: Aggressive]"},
+        {"j", "JOBS         Set the number of code generation threads [Default: all cores, 1 for -O2 and -O3]"},
         {"L", "PATH         Add a library search path"},
         {"l", "NAME         Add a library"},
         {"-", "             End of compiler options. All following arguments are passed to the program if ran"},
@@ -233,6 +234,20 @@ int main(int argc, char **argv) {
                     usage(stderr);
                     exit(1);
                 }
+            } else if (arg[1] == 'j') {
+                const char *value = &arg[2];
+                if (*value == '\0') {
+                    value = shift(&argc, &argv, "Job count");
+                }
+
+                char      *end = NULL;
+                const long jobs = strtol(value, &end, 10);
+                if (*value == '\0' || *end != '\0' || jobs < 1 || jobs > 256) {
+                    error_standalone(EK_ERROR, "Invalid job count '%s'\n", value);
+                    usage(stderr);
+                    exit(1);
+                }
+                compiler.jobs = jobs;
             } else if (arg[1] == 'L') {
                 const char *libpath = &arg[2];
                 if (*libpath == '\0') {

@@ -334,7 +334,15 @@ void sb_sprintf(SB *sb, const char *fmt, ...) Printf_Like(2);
 void sb_push_sv(SB *sb, SV sv);
 void sb_push_cstr(SB *sb, const char *cstr);
 
-extern SB default_sb;
+#ifdef __cplusplus
+#define THREAD_LOCAL thread_local
+#elif defined(_MSC_VER)
+#define THREAD_LOCAL __declspec(thread)
+#else
+#define THREAD_LOCAL _Thread_local
+#endif // _MSC_VER
+
+extern THREAD_LOCAL SB default_sb;
 
 // Characters
 bool is_space(char ch);
@@ -360,8 +368,8 @@ char *arena_sv_to_cstr(Arena *a, SV sv);
 char *arena_sb_to_cstr(Arena *a, SB *sb, size_t start);
 SV    arena_sb_to_sv(Arena *a, SB *sb, size_t start);
 
-extern Arena temp_arena;
-extern Arena default_arena;
+extern THREAD_LOCAL Arena temp_arena;
+extern Arena              default_arena;
 
 // FS
 bool read_fp(FILE *f, SV *out, Arena *a, bool convert_windows_line_endings_to_unix); // This appends a NULL at the end
@@ -453,10 +461,11 @@ bool procs_flush(Procs *ps);
 // #define PROFILING
 #ifdef PROFILING
 #include <time.h>
-extern clock_t global_profiler;
+extern struct timespec global_profiler; // Wall time, `clock()` adds up all the threads
 
-#define perf_begin()    (global_profiler = clock())
-#define perf_end(label) (printf("%s: %g\n", label, (double) (clock() - global_profiler) / CLOCKS_PER_SEC))
+#define perf_begin()    ((void) timespec_get(&global_profiler, TIME_UTC))
+#define perf_end(label) perf_print(label)
+void perf_print(const char *label);
 #else
 #define perf_begin()
 #define perf_end(label)

@@ -2,13 +2,17 @@
 #include "compiler.h"
 
 static_assert(COUNT_TYPES == 32, "");
-LLVMTypeRef compile_type(Compiler *c, Type *type) {
+// Sizes and offsets live in the AST, which all the codegen threads share. They are written exactly once
+static Mutex layout_lock = MUTEX_INIT;
+
+static LLVMTypeRef cached_type(Compiler *c, const void *key) {
+    LLVMTypeRef *p = ht_get(&c->llvm_types, key);
+    return p ? *p : NULL;
+}
+
+LLVMTypeRef compile_type(Compiler *c, const Type *type) {
     if (!type) {
         return NULL;
-    }
-
-    if (type->llvm) {
-        return type->llvm;
     }
 
     assert(type->kind != TYPE_MODULE);
@@ -17,168 +21,186 @@ LLVMTypeRef compile_type(Compiler *c, Type *type) {
 
     // NOTE: Do not use `type*` functions because this function should not care whether a type is a metatype or not.
     if (type->ref) {
-        type->llvm = LLVMPointerTypeInContext(c->llvm_context, 0);
-        return type->llvm;
+        return LLVMPointerTypeInContext(c->llvm_context, 0);
     }
+
+    LLVMTypeRef result = NULL;
 
     switch (type->kind) {
     case TYPE_VOID:
-        type->llvm = LLVMVoidTypeInContext(c->llvm_context);
+        result = LLVMVoidTypeInContext(c->llvm_context);
         break;
 
     case TYPE_BOOL:
-        type->llvm = LLVMInt1TypeInContext(c->llvm_context);
+        result = LLVMInt1TypeInContext(c->llvm_context);
         break;
 
     case TYPE_S8:
     case TYPE_U8:
-        type->llvm = LLVMInt8TypeInContext(c->llvm_context);
+        result = LLVMInt8TypeInContext(c->llvm_context);
         break;
 
     case TYPE_RUNE:
-        type->llvm = LLVMInt32TypeInContext(c->llvm_context);
+        result = LLVMInt32TypeInContext(c->llvm_context);
         break;
 
     case TYPE_S16:
     case TYPE_U16:
-        type->llvm = LLVMInt16TypeInContext(c->llvm_context);
+        result = LLVMInt16TypeInContext(c->llvm_context);
         break;
 
     case TYPE_S32:
     case TYPE_U32:
-        type->llvm = LLVMInt32TypeInContext(c->llvm_context);
+        result = LLVMInt32TypeInContext(c->llvm_context);
         break;
 
     case TYPE_S64:
     case TYPE_U64:
     case TYPE_INT:
     case TYPE_ERROR:
-        type->llvm = LLVMInt64TypeInContext(c->llvm_context);
+        result = LLVMInt64TypeInContext(c->llvm_context);
         break;
 
     case TYPE_F32:
-        type->llvm = LLVMFloatTypeInContext(c->llvm_context);
+        result = LLVMFloatTypeInContext(c->llvm_context);
         break;
 
     case TYPE_F64:
     case TYPE_FLOAT:
-        type->llvm = LLVMDoubleTypeInContext(c->llvm_context);
+        result = LLVMDoubleTypeInContext(c->llvm_context);
         break;
 
     case TYPE_RAWPTR:
     case TYPE_FN:
-        type->llvm = LLVMPointerTypeInContext(c->llvm_context, 0);
+        result = LLVMPointerTypeInContext(c->llvm_context, 0);
         break;
 
     case TYPE_ENUM: {
-        Node_Enum *definition = type->spec.enumm.definition;
-        if (!definition->llvm) {
-            Type stub = {.kind = type->spec.enumm.underlying};
-            definition->llvm = compile_type(c, &stub);
-        }
-        type->llvm = definition->llvm;
+        Type stub = {.kind = type->spec.enumm.underlying};
+        result = compile_type(c, &stub);
     } break;
 
     case TYPE_TRAIT:
-        type->llvm = c->llvm_trait_type;
+        result = c->llvm_trait_type;
         break;
 
     case TYPE_UNION: {
         Type_Union *spec = type->spec.unionn;
-        if (!spec->llvm) {
-            LLVMTypeRef largest_type = NULL;
-            for (size_t i = 0; i < spec->variants_count; i++) {
-                Type_Union_Variant *it = &spec->variants[i];
-                compile_type(c, &it->type);
-
-                it->size = LLVMABISizeOfType(c->llvm_target_data, it->type.llvm);
-                if (spec->variants_size_max < it->size) {
-                    spec->variants_size_max = it->size;
-                    largest_type = it->type.llvm;
-                }
-
-                it->align = LLVMABIAlignmentOfType(c->llvm_target_data, it->type.llvm);
-                spec->variants_align_max = max(spec->variants_align_max, it->align);
-            }
-
-            if (spec->definition->is_c_union) {
-                if (largest_type) {
-                    spec->llvm = LLVMArrayType(LLVMInt8TypeInContext(c->llvm_context), spec->variants_size_max);
-                } else {
-                    spec->llvm = LLVMStructTypeInContext(c->llvm_context, NULL, 0, false);
-                }
-            } else {
-                LLVMTypeRef fields[] = {
-                    LLVMInt64TypeInContext(c->llvm_context),
-                    LLVMArrayType(LLVMInt8TypeInContext(c->llvm_context), spec->variants_size_max),
-                };
-
-                spec->llvm = LLVMStructTypeInContext(c->llvm_context, fields, len(fields), false);
-            }
+        result = cached_type(c, spec);
+        if (result) {
+            break;
         }
-        type->llvm = spec->llvm;
+
+        size_t *sizes = arena_alloc(&temp_arena, spec->variants_count * sizeof(*sizes));
+        size_t *aligns = arena_alloc(&temp_arena, spec->variants_count * sizeof(*aligns));
+        size_t  size_max = 0;
+        size_t  align_max = 0;
+        for (size_t i = 0; i < spec->variants_count; i++) {
+            const LLVMTypeRef it = compile_type(c, &spec->variants[i].type);
+            sizes[i] = LLVMABISizeOfType(c->llvm_target_data, it);
+            aligns[i] = LLVMABIAlignmentOfType(c->llvm_target_data, it);
+            size_max = max(size_max, sizes[i]);
+            align_max = max(align_max, aligns[i]);
+        }
+
+        mutex_lock(&layout_lock);
+        if (!spec->laid_out) {
+            for (size_t i = 0; i < spec->variants_count; i++) {
+                spec->variants[i].size = sizes[i];
+                spec->variants[i].align = aligns[i];
+            }
+            spec->variants_size_max = size_max;
+            spec->variants_align_max = align_max;
+            spec->laid_out = true;
+        }
+        mutex_unlock(&layout_lock);
+        arena_reset(&temp_arena, sizes);
+
+        if (spec->definition->is_c_union) {
+            if (size_max) {
+                result = LLVMArrayType(LLVMInt8TypeInContext(c->llvm_context), size_max);
+            } else {
+                result = LLVMStructTypeInContext(c->llvm_context, NULL, 0, false);
+            }
+        } else {
+            LLVMTypeRef fields[] = {
+                LLVMInt64TypeInContext(c->llvm_context),
+                LLVMArrayType(LLVMInt8TypeInContext(c->llvm_context), size_max),
+            };
+
+            result = LLVMStructTypeInContext(c->llvm_context, fields, len(fields), false);
+        }
+        ht_set(&c->llvm_types, spec, result);
     } break;
 
     case TYPE_STRUCT: {
         assert(type->spec.structt);
 
         Type_Struct *spec = type->spec.structt;
-        if (!spec->llvm) {
-            LLVMTypeRef *fields = arena_alloc(&temp_arena, spec->fields_count * sizeof(*fields));
-            for (size_t i = 0; i < spec->fields_count; i++) {
-                Type_Struct_Field *it = &spec->fields[i];
-                it->size = compile_sizeof(c, &it->type);
-                fields[i] = it->type.llvm;
-            }
-
-            spec->llvm = LLVMStructTypeInContext(c->llvm_context, fields, spec->fields_count, false);
-            arena_reset(&temp_arena, fields);
-
-            for (size_t i = 0; i < spec->fields_count; i++) {
-                Type_Struct_Field *it = &spec->fields[i];
-                it->offset = LLVMOffsetOfElement(c->llvm_target_data, spec->llvm, i);
-            }
+        result = cached_type(c, spec);
+        if (result) {
+            break;
         }
-        type->llvm = spec->llvm;
+
+        LLVMTypeRef *fields = arena_alloc(&temp_arena, spec->fields_count * sizeof(*fields));
+        size_t      *sizes = arena_alloc(&temp_arena, spec->fields_count * sizeof(*sizes));
+        for (size_t i = 0; i < spec->fields_count; i++) {
+            Type_Struct_Field *it = &spec->fields[i];
+            sizes[i] = compile_sizeof(c, &it->type);
+            fields[i] = compile_type(c, &it->type);
+        }
+
+        result = LLVMStructTypeInContext(c->llvm_context, fields, spec->fields_count, false);
+
+        mutex_lock(&layout_lock);
+        if (!spec->laid_out) {
+            for (size_t i = 0; i < spec->fields_count; i++) {
+                spec->fields[i].size = sizes[i];
+                spec->fields[i].offset = LLVMOffsetOfElement(c->llvm_target_data, result, i);
+            }
+            spec->laid_out = true;
+        }
+        mutex_unlock(&layout_lock);
+
+        arena_reset(&temp_arena, fields);
+        ht_set(&c->llvm_types, spec, result);
     } break;
 
     case TYPE_ARRAY:
-        compile_type(c, type->spec.array.element);
-        type->llvm = LLVMArrayType(type->spec.array.element->llvm, type->spec.array.count);
+        result = LLVMArrayType(compile_type(c, type->spec.array.element), type->spec.array.count);
         break;
 
     case TYPE_DYNAMIC_ARRAY:
     case TYPE_MAP:
-        type->llvm = c->llvm_dynamic_array_or_map_type;
+        result = c->llvm_dynamic_array_or_map_type;
         break;
 
     case TYPE_SLICE:
     case TYPE_STRING:
-        type->llvm = c->llvm_slice_type;
+        result = c->llvm_slice_type;
         break;
 
     case TYPE_POLYMORPH:
         unreachable();
 
     case TYPE_GROUP: {
-        Type_Group *spec = &type->spec.group;
-        if (!spec->llvm) {
-            LLVMTypeRef *fields = arena_alloc(&temp_arena, spec->count * sizeof(*fields));
-            for (size_t i = 0; i < spec->count; i++) {
-                Type *it = &spec->data[i];
-                compile_type(c, it);
-                fields[i] = it->llvm;
-            }
-
-            spec->llvm = LLVMStructTypeInContext(c->llvm_context, fields, spec->count, false);
-            arena_reset(&temp_arena, fields);
-
-            spec->offsets = arena_alloc(&default_arena, spec->count * sizeof(*spec->offsets));
-            for (size_t i = 0; i < spec->count; i++) {
-                spec->offsets[i] = LLVMOffsetOfElement(c->llvm_target_data, spec->llvm, i);
-            }
+        Type_Group  *spec = (Type_Group *) &type->spec.group; // Only the layout is written
+        LLVMTypeRef *fields = arena_alloc(&temp_arena, spec->count * sizeof(*fields));
+        for (size_t i = 0; i < spec->count; i++) {
+            fields[i] = compile_type(c, &spec->data[i]);
         }
-        type->llvm = spec->llvm;
+        result = LLVMStructTypeInContext(c->llvm_context, fields, spec->count, false);
+        arena_reset(&temp_arena, fields);
+
+        mutex_lock(&layout_lock);
+        if (!spec->offsets) {
+            size_t *offsets = arena_alloc(&default_arena, spec->count * sizeof(*offsets));
+            for (size_t i = 0; i < spec->count; i++) {
+                offsets[i] = LLVMOffsetOfElement(c->llvm_target_data, result, i);
+            }
+            spec->offsets = offsets;
+        }
+        mutex_unlock(&layout_lock);
     } break;
 
     default:
@@ -186,7 +208,7 @@ LLVMTypeRef compile_type(Compiler *c, Type *type) {
         break;
     }
 
-    return type->llvm;
+    return result;
 }
 
 LLVMTypeRef compile_fn_type(Compiler *c, Type type, ABI *abi) {
@@ -205,10 +227,25 @@ LLVMTypeRef compile_fn_type(Compiler *c, Type type, ABI *abi) {
     }
 
     abi->actual_args = arena_alloc(&temp_arena, abi->actual_args_count * sizeof(*abi->actual_args));
-    spec->llvm = abi_finalize(c, abi);
+    const LLVMTypeRef result = abi_finalize(c, abi);
+    ht_set(&c->llvm_types, spec, result);
 
     arena_reset(&temp_arena, checkpoint);
-    return spec->llvm;
+    return result;
+}
+
+LLVMTypeRef fn_signature(Compiler *c, Type type) {
+    assert(!type.ref && type.kind == TYPE_FN);
+    LLVMTypeRef result = cached_type(c, type.spec.fn);
+    if (!result) {
+        const void *checkpoint = arena_alloc(&temp_arena, 0);
+        ABI         abi = {0};
+        abi.args_count = type.spec.fn->args_count;
+        abi.args = arena_alloc(&temp_arena, abi.args_count * sizeof(*abi.args));
+        result = compile_fn_type(c, type, &abi);
+        arena_reset(&temp_arena, checkpoint);
+    }
+    return result;
 }
 
 typedef struct {
@@ -351,8 +388,9 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
     }
 
     case TYPE_ENUM: {
-        Node_Enum *definition = type->spec.enumm.definition;
-        if (!definition->debug) {
+        Node_Enum      *definition = type->spec.enumm.definition;
+        LLVMMetadataRef debug = cg_get_debug(c, definition);
+        if (!debug) {
             const void *checkpoint = arena_alloc(&temp_arena, 0);
 
             const size_t size = compile_sizeof(c, type);
@@ -370,7 +408,7 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
             LLVMMetadataRef file_metadata = get_debug_file(c, definition->node.token.pos.path);
 
             Type underlying_type = {.kind = type->spec.enumm.underlying};
-            definition->debug = LLVMDIBuilderCreateEnumerationType(
+            debug = LLVMDIBuilderCreateEnumerationType(
                 c->llvm_debug_builder,
                 c->llvm_debug_compile_unit,
                 name.data,
@@ -378,21 +416,23 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                 file_metadata,
                 definition->node.token.pos.row + 1,
                 size * 8,
-                LLVMABIAlignmentOfType(c->llvm_target_data, type->llvm) * 8,
+                LLVMABIAlignmentOfType(c->llvm_target_data, compile_type(c, type)) * 8,
                 values,
                 definition->values_count,
                 get_debug_for_type(c, &underlying_type));
 
             arena_reset(&temp_arena, checkpoint);
         }
-        return definition->debug;
+        cg_set_debug(c, definition, debug);
+        return debug;
     }
 
     case TYPE_TRAIT: {
         compile_type(c, type);
 
-        Type_Trait *spec = type->spec.trait;
-        if (!spec->debug) {
+        Type_Trait     *spec = type->spec.trait;
+        LLVMMetadataRef debug = cg_get_debug(c, spec);
+        if (!debug) {
             const void *checkpoint = arena_alloc(&temp_arena, 0);
 
             SV name = {0};
@@ -416,18 +456,20 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
             fields[2].name = sv_from_cstr("impl");
             fields[2].type = (Type) {.kind = TYPE_RAWPTR};
 
-            spec->debug = get_debug_for_builtin_compound_type(c, name, fields, len(fields));
+            debug = get_debug_for_builtin_compound_type(c, name, fields, len(fields));
             arena_reset(&temp_arena, checkpoint);
         }
 
-        return spec->debug;
+        cg_set_debug(c, spec, debug);
+        return debug;
     }
 
     case TYPE_UNION: {
         compile_type(c, type);
 
-        Type_Union *spec = type->spec.unionn;
-        if (!spec->debug) {
+        Type_Union     *spec = type->spec.unionn;
+        LLVMMetadataRef debug = cg_get_debug(c, spec);
+        if (!debug) {
             const void *checkpoint = arena_alloc(&temp_arena, 0);
 
             SV name = {0};
@@ -452,9 +494,10 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
 
             // Case
             if (spec->definition->is_c_union) {
-                spec->debug = scope_metadata;
+                debug = scope_metadata;
+                cg_set_debug(c, spec, debug);
             } else {
-                spec->debug = LLVMDIBuilderCreateReplaceableCompositeType(
+                debug = LLVMDIBuilderCreateReplaceableCompositeType(
                     c->llvm_debug_builder,
                     DW_TAG_structure_type,
                     name.data,
@@ -468,13 +511,14 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                     0,
                     NULL,
                     0);
+                cg_set_debug(c, spec, debug);
 
                 Type            case_type = {.kind = TYPE_S64};
                 LLVMMetadataRef case_type_metadata = get_debug_for_type(c, &case_type);
 
                 fields[0] = LLVMDIBuilderCreateMemberType(
                     c->llvm_debug_builder,
-                    spec->debug,
+                    debug,
                     "case",
                     strlen("case"),
                     file_metadata,
@@ -493,7 +537,7 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                     DW_TAG_union_type,
                     name.data,
                     name.count,
-                    spec->debug,
+                    debug,
                     file_metadata,
                     spec->definition->node.token.pos.row + 1,
                     0,
@@ -508,8 +552,9 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                     Type_Union_Variant *it = &spec->variants[i];
 
                     const SV     name = sv_from_cstr(type_to_cstr_raw(it->type));
-                    const size_t size_bits = LLVMABISizeOfType(c->llvm_target_data, it->type.llvm) * 8;
-                    const size_t align_bits = LLVMABIAlignmentOfType(c->llvm_target_data, it->type.llvm) * 8;
+                    const size_t size_bits = LLVMABISizeOfType(c->llvm_target_data, compile_type(c, &it->type)) * 8;
+                    const size_t align_bits =
+                        LLVMABIAlignmentOfType(c->llvm_target_data, compile_type(c, &it->type)) * 8;
 
                     variants[i] = LLVMDIBuilderCreateMemberType(
                         c->llvm_debug_builder,
@@ -527,7 +572,7 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
 
                 real = LLVMDIBuilderCreateUnionType(
                     c->llvm_debug_builder,
-                    spec->debug,
+                    debug,
                     "",
                     0,
                     file_metadata,
@@ -545,7 +590,7 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                 if (!spec->definition->is_c_union) {
                     fields[1] = LLVMDIBuilderCreateMemberType(
                         c->llvm_debug_builder,
-                        spec->debug,
+                        debug,
                         "",
                         0,
                         file_metadata,
@@ -566,8 +611,8 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                     name.count,
                     file_metadata,
                     spec->definition->node.token.pos.row + 1,
-                    LLVMABISizeOfType(c->llvm_target_data, spec->llvm) * 8,
-                    LLVMABIAlignmentOfType(c->llvm_target_data, spec->llvm) * 8,
+                    LLVMABISizeOfType(c->llvm_target_data, compile_type(c, type)) * 8,
+                    LLVMABIAlignmentOfType(c->llvm_target_data, compile_type(c, type)) * 8,
                     0,
                     NULL,
                     fields_data,
@@ -576,7 +621,7 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                     NULL,
                     "",
                     0);
-                LLVMMetadataReplaceAllUsesWith(spec->debug, real);
+                LLVMMetadataReplaceAllUsesWith(debug, real);
             }
 
             if (spec->definition->defined_as) {
@@ -588,20 +633,22 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                     file_metadata,
                     spec->definition->node.token.pos.row + 1,
                     scope_metadata,
-                    LLVMABIAlignmentOfType(c->llvm_target_data, spec->llvm) * 8);
+                    LLVMABIAlignmentOfType(c->llvm_target_data, compile_type(c, type)) * 8);
             }
 
-            spec->debug = real;
+            debug = real;
             arena_reset(&temp_arena, checkpoint);
         }
-        return spec->debug;
+        cg_set_debug(c, spec, debug);
+        return debug;
     }
 
     case TYPE_STRUCT: {
         compile_type(c, type);
 
-        Type_Struct *spec = type->spec.structt;
-        if (!spec->debug) {
+        Type_Struct    *spec = type->spec.structt;
+        LLVMMetadataRef debug = cg_get_debug(c, spec);
+        if (!debug) {
             const void *checkpoint = arena_alloc(&temp_arena, 0);
 
             SV name = {0};
@@ -617,7 +664,7 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
             }
 
             LLVMMetadataRef scope_metadata = c->llvm_debug_compile_unit;
-            spec->debug = LLVMDIBuilderCreateReplaceableCompositeType(
+            debug = LLVMDIBuilderCreateReplaceableCompositeType(
                 c->llvm_debug_builder,
                 DW_TAG_structure_type,
                 name.data,
@@ -631,18 +678,19 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                 0,
                 NULL,
                 0);
+            cg_set_debug(c, spec, debug);
 
             LLVMMetadataRef *fields = arena_alloc(&temp_arena, spec->fields_count * sizeof(*fields));
             for (size_t i = 0; i < spec->fields_count; i++) {
                 Type_Struct_Field *it = &spec->fields[i];
 
-                const size_t size_bits = LLVMABISizeOfType(c->llvm_target_data, it->type.llvm) * 8;
-                const size_t align_bits = LLVMABIAlignmentOfType(c->llvm_target_data, it->type.llvm) * 8;
+                const size_t size_bits = LLVMABISizeOfType(c->llvm_target_data, compile_type(c, &it->type)) * 8;
+                const size_t align_bits = LLVMABIAlignmentOfType(c->llvm_target_data, compile_type(c, &it->type)) * 8;
                 const size_t offset_bits = it->offset * 8;
 
                 fields[i] = LLVMDIBuilderCreateMemberType(
                     c->llvm_debug_builder,
-                    spec->debug,
+                    debug,
                     it->name.data,
                     it->name.count,
                     get_debug_file(c, it->pos.path),
@@ -662,8 +710,8 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                 name.count,
                 file_metadata,
                 spec->definition->node.token.pos.row + 1,
-                LLVMABISizeOfType(c->llvm_target_data, spec->llvm) * 8,
-                LLVMABIAlignmentOfType(c->llvm_target_data, spec->llvm) * 8,
+                LLVMABISizeOfType(c->llvm_target_data, compile_type(c, type)) * 8,
+                LLVMABIAlignmentOfType(c->llvm_target_data, compile_type(c, type)) * 8,
                 0,
                 NULL,
                 fields,
@@ -673,7 +721,7 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                 "",
                 0);
 
-            LLVMMetadataReplaceAllUsesWith(spec->debug, real);
+            LLVMMetadataReplaceAllUsesWith(debug, real);
             if (spec->definition->defined_as) {
                 real = LLVMDIBuilderCreateTypedef(
                     c->llvm_debug_builder,
@@ -683,13 +731,14 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                     file_metadata,
                     spec->definition->node.token.pos.row + 1,
                     scope_metadata,
-                    LLVMABIAlignmentOfType(c->llvm_target_data, spec->llvm) * 8);
+                    LLVMABIAlignmentOfType(c->llvm_target_data, compile_type(c, type)) * 8);
             }
 
-            spec->debug = real;
+            debug = real;
             arena_reset(&temp_arena, checkpoint);
         }
-        return spec->debug;
+        cg_set_debug(c, spec, debug);
+        return debug;
     }
 
     case TYPE_ARRAY: {
@@ -779,8 +828,9 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
     case TYPE_GROUP: {
         compile_type(c, type);
 
-        Type_Group *spec = &type->spec.group;
-        if (!spec->debug) {
+        Type_Group     *spec = &type->spec.group;
+        LLVMMetadataRef debug = cg_get_debug(c, spec->data);
+        if (!debug) {
             const void *checkpoint = arena_alloc(&temp_arena, 0);
             const SV    name = sv_from_cstr(type_to_cstr_raw(*type));
 
@@ -790,9 +840,9 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
             for (size_t i = 0; i < spec->count; i++) {
                 Type *it = &spec->data[i];
 
-                const size_t size_bits = LLVMABISizeOfType(c->llvm_target_data, it->llvm) * 8;
-                const size_t align_bits = LLVMABIAlignmentOfType(c->llvm_target_data, it->llvm) * 8;
-                const size_t offset_bits = LLVMOffsetOfElement(c->llvm_target_data, spec->llvm, i) * 8;
+                const size_t size_bits = LLVMABISizeOfType(c->llvm_target_data, compile_type(c, it)) * 8;
+                const size_t align_bits = LLVMABIAlignmentOfType(c->llvm_target_data, compile_type(c, it)) * 8;
+                const size_t offset_bits = LLVMOffsetOfElement(c->llvm_target_data, compile_type(c, type), i) * 8;
                 const SV     name = sv_from_cstr(arena_sprintf(&temp_arena, "%zu", i));
 
                 fields[i] = LLVMDIBuilderCreateMemberType(
@@ -809,15 +859,15 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                     get_debug_for_type(c, it));
             }
 
-            spec->debug = LLVMDIBuilderCreateStructType(
+            debug = LLVMDIBuilderCreateStructType(
                 c->llvm_debug_builder,
                 c->llvm_debug_compile_unit,
                 "",
                 0,
                 empty_file_path_metadata,
                 0,
-                LLVMABISizeOfType(c->llvm_target_data, spec->llvm) * 8,
-                LLVMABIAlignmentOfType(c->llvm_target_data, spec->llvm) * 8,
+                LLVMABISizeOfType(c->llvm_target_data, compile_type(c, type)) * 8,
+                LLVMABIAlignmentOfType(c->llvm_target_data, compile_type(c, type)) * 8,
                 0,
                 NULL,
                 fields,
@@ -827,20 +877,21 @@ LLVMMetadataRef get_debug_for_type(Compiler *c, Type *type) {
                 "",
                 0);
 
-            spec->debug = LLVMDIBuilderCreateTypedef(
+            debug = LLVMDIBuilderCreateTypedef(
                 c->llvm_debug_builder,
-                spec->debug,
+                debug,
                 name.data,
                 name.count,
                 empty_file_path_metadata,
                 0,
                 c->llvm_debug_compile_unit,
-                LLVMABIAlignmentOfType(c->llvm_target_data, spec->llvm) * 8);
+                LLVMABIAlignmentOfType(c->llvm_target_data, compile_type(c, type)) * 8);
 
             arena_reset(&temp_arena, checkpoint);
         }
 
-        return spec->debug;
+        cg_set_debug(c, spec->data, debug);
+        return debug;
     }
 
     case TYPE_MODULE:
