@@ -54,11 +54,8 @@ remove :: (this: &[..]$T, index: s64, count := 1, location := #caller_location) 
     this.count -= count
 }
 
-clear :: (this: &[..]$T) {
-    if this.count != 0 {
-        mem.zero(this.data, this.count)
-        this.count = 0
-    }
+clear :: inline (this: &[..]$T) {
+    this.count = 0
 }
 
 reserve :: (this: &[..]$T, count: s64) {
