@@ -1,5 +1,6 @@
 MAP_FAILED :: rawptr(-1)
 
+PROT_NONE  :: 0x0
 PROT_READ  :: 0x1
 PROT_WRITE :: 0x2
 
@@ -7,6 +8,7 @@ MAP_PRIVATE :: 0x02
 
 #if PLATFORM == .MACOS {
     MAP_ANONYMOUS :: 0x1000
+    MAP_NORESERVE :: 0x0040
 
     tm :: struct {
         tm_sec:    s32
@@ -34,6 +36,7 @@ MAP_PRIVATE :: 0x02
     }
 } else {
     MAP_ANONYMOUS :: 0x20
+    MAP_NORESERVE :: 0x04000
 
     tm :: struct {
         tm_sec:    s32
@@ -136,15 +139,16 @@ time_t :: s64
 }
 
 extern {
-    mkdir :: (pathname: &C.char, mode: C.uint) -> C.int
-    rmdir :: (pathname: &C.char) -> C.int
-    fileno :: (f: &C.FILE) -> C.int
-    lseek :: (fd: C.int, offset: s64, whence: C.int) -> s64
-    open :: (path: &C.char, flags: C.int, ...) -> C.int
-    fdopen :: (fd: C.int, mode: &C.char) -> &C.FILE
+    mkdir  :: (pathname: &C.char, mode : C.uint) -> C.int
+    rmdir  :: (pathname: &C.char) -> C.int
+    fileno :: (f       : &C.FILE) -> C.int
+    lseek  :: (fd      : C.int, offset : s64, whence: C.int) -> s64
+    open   :: (path    : &C.char, flags: C.int, ...) -> C.int
+    fdopen :: (fd      : C.int, mode   : &C.char) -> &C.FILE
 
-    mmap   :: (addr: rawptr, length: C.size_t, prot: C.int, flags: C.int, fd: C.int, offset: C.long) -> rawptr
-    munmap :: (addr: rawptr, length: C.size_t) -> C.int
+    mmap     :: (addr: rawptr, length: C.size_t, prot: C.int, flags: C.int, fd: C.int, offset: C.long) -> rawptr
+    mprotect :: (addr: rawptr, length: C.size_t, prot: C.int) -> C.int
+    munmap   :: (addr: rawptr, length: C.size_t) -> C.int
 
     read  :: (fd: C.int, buf: &C.char, count: C.size_t) -> C.ssize_t
     write :: (fd: C.int, buf: &C.char, count: C.size_t) -> C.ssize_t
@@ -158,16 +162,16 @@ extern {
     waitpid :: (pid: C.int, wstatus: &C.int, options: C.int) -> C.int
     kill    :: (pid: C.int, sig: C.int) -> C.int
 
-    getenv :: (name: &C.char) -> &C.char
-    setenv :: (name: &C.char, value: &C.char, overwrite: C.int) -> C.int
+    getenv   :: (name: &C.char) -> &C.char
+    setenv   :: (name: &C.char, value: &C.char, overwrite: C.int) -> C.int
     unsetenv :: (name: &C.char) -> C.int
 
-    getcwd :: (buf: &C.char, size: C.size_t) -> &C.char
-    chdir :: (path: &C.char) -> C.int
+    getcwd :: (buf : &C.char, size: C.size_t) -> &C.char
+    chdir  :: (path: &C.char) -> C.int
 
     clock_gettime :: (clockid: clockid_t, tp: &timespec) -> C.int
 
-    gmtime_r :: (timep: &time_t, result: &tm) -> &tm
+    gmtime_r    :: (timep: &time_t, result: &tm) -> &tm
     localtime_r :: (timep: &time_t, result: &tm) -> &tm
 
     mktime :: (tm: &tm) -> time_t
@@ -175,13 +179,13 @@ extern {
 
     nanosleep :: (duration: &timespec, rem: &timespec) -> C.int
 
-    pthread_create :: (newthread: &pthread_t, attr: &pthread_attr_t, start_routine: ((arg: rawptr) -> rawptr), arg: rawptr) -> C.int
-    pthread_join :: (thread: pthread_t, retval: &rawptr) -> C.int
+    pthread_create :: (newthread: &pthread_t, attr : &pthread_attr_t, start_routine: ((arg: rawptr) -> rawptr), arg: rawptr) -> C.int
+    pthread_join   :: (thread   : pthread_t, retval: &rawptr) -> C.int
 
-    pthread_mutex_init :: (mutex: &pthread_mutex_t, mutexattr: &pthread_mutexattr_t) -> C.int
+    pthread_mutex_init    :: (mutex: &pthread_mutex_t, mutexattr: &pthread_mutexattr_t) -> C.int
     pthread_mutex_destroy :: (mutex: &pthread_mutex_t) -> C.int
-    pthread_mutex_lock :: (mutex: &pthread_mutex_t) -> C.int
-    pthread_mutex_unlock :: (mutex: &pthread_mutex_t) -> C.int
+    pthread_mutex_lock    :: (mutex: &pthread_mutex_t) -> C.int
+    pthread_mutex_unlock  :: (mutex: &pthread_mutex_t) -> C.int
 }
 
 C :: #import "C"

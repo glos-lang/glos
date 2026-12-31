@@ -1,62 +1,79 @@
 Arena :: struct {
-    data:     rawptr
-    last:     rawptr
-    head:     s64
-    capacity: s64
+    data:      rawptr
+    last:      rawptr
+    head:      s64
+    capacity:  s64
+    committed: s64
 }
 
-alloc :: (this: &Arena, size: s64, old := null, align := true, zeroed := true, location := #caller_location) -> rawptr, error {
+alloc :: (this: &Arena, size: s64, old := null, zeroed := true, location := #caller_location) -> rawptr, error {
     if this.data == null {
         if this.capacity == 0 {
             this.capacity = 256 * 1024 * 1024
         }
 
         #if PLATFORM == .WINDOWS {
-            this.data = win.VirtualAlloc(null, win.SIZE_T(this.capacity), win.MEM_RESERVE | win.MEM_COMMIT, win.PAGE_READWRITE)
+            this.data = win.VirtualAlloc(null, win.SIZE_T(this.capacity), win.MEM_RESERVE, win.PAGE_NOACCESS)
             if this.data == null {
                 return null, win.get_error()
             }
         } else {
-            this.data = posix.mmap(null, C.size_t(this.capacity), posix.PROT_READ | posix.PROT_WRITE, posix.MAP_PRIVATE | posix.MAP_ANONYMOUS, -1, 0)
+            this.data = posix.mmap(null, C.size_t(this.capacity), posix.PROT_NONE, posix.MAP_PRIVATE | posix.MAP_ANONYMOUS | posix.MAP_NORESERVE, -1, 0)
             if this.data == posix.MAP_FAILED {
                 return null, C.get_errno()
             }
         }
     }
 
-    if old != null && old == this.last {
-        this.head = s64(this.last - this.data)
-    }
-
-    this.last = this.data + rawptr(this.head)
     if size == 0 {
-        return this.last, null
+        return this.data + rawptr(this.head), null
     }
 
-    if align {
-        size = (size + 7) & -8
-    }
-
-    if this.head + size > this.capacity {
+    size = (size + 7) & ~7
+    if size > this.capacity - this.head {
         panic("Arena overflow", location = location)
     }
-    this.head += size
+
+    end := this.head + size
+    if end > this.committed {
+        new_committed := (end + COMMIT_CHUNK - 1) & ~(COMMIT_CHUNK - 1)
+        if new_committed > this.capacity {
+            new_committed = this.capacity
+        }
+
+        to_commit := new_committed - this.committed
+        #if PLATFORM == .WINDOWS {
+            if win.VirtualAlloc(this.data + rawptr(this.committed), C.size_t(to_commit), win.MEM_COMMIT, win.PAGE_READWRITE) == null {
+                return null, win.get_error()
+            }
+        } else {
+            if posix.mprotect(this.data + rawptr(this.committed), C.size_t(to_commit), posix.PROT_READ | posix.PROT_WRITE) != 0 {
+                return null, C.get_errno()
+            }
+        }
+        this.committed = new_committed
+    }
+
+    ptr := this.data + rawptr(this.head)
+    this.head = end
 
     if old == null && zeroed {
-        C.memset(this.last, 0, C.size_t(size))
+        C.memset(ptr, 0, C.size_t(size))
     }
-    return this.last, null
+    return ptr, null
+
+    COMMIT_CHUNK :: 64 * 1024
 }
 
-rewind :: (this: &Arena, ptr: rawptr, align := true, location := #caller_location) {
-    if ptr < this.data || ptr > this.data + rawptr(this.head) {
-        panic("Arena does not contain the memory address \{ptr}", location = location)
+rewind :: (this: &Arena, ptr: rawptr, location := #caller_location) {
+    if this.data != null && ptr >= this.data && ptr <= this.data + rawptr(this.head) {
+        if head := (s64(ptr - this.data) + 7) & ~7; head <= this.committed {
+            this.head = head
+            return
+        }
     }
 
-    this.head = s64(ptr - this.data)
-    if align {
-        this.head = (this.head + 7) & -8
-    }
+    panic("Arena does not contain the memory address \{ptr}", location = location)
 }
 
 free :: (this: &Arena) {

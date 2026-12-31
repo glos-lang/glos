@@ -1,6 +1,6 @@
 Allocator :: trait {
-    alloc:  (size: s64, old := null, align := true, zeroed := true, location := #caller_location) -> rawptr, error
-    rewind: (ptr: rawptr, align := true, location := #caller_location)
+    alloc:  (size: s64, old := null, zeroed := true, location := #caller_location) -> rawptr, error
+    rewind: (ptr: rawptr, location := #caller_location)
 }
 
 default_allocator   := Allocator(&c_allocator)
@@ -10,7 +10,7 @@ temporary_allocator := Allocator(&t_allocator)
 
 C_Allocator :: struct {}
 
-alloc :: (this: &C_Allocator, size: s64, old := null, align := true, zeroed := true, location := #caller_location) -> rawptr, error {
+alloc :: (this: &C_Allocator, size: s64, old := null, zeroed := true, location := #caller_location) -> rawptr, error {
     new: rawptr
     if old != null {
         if size == 0 {
@@ -37,7 +37,7 @@ alloc :: (this: &C_Allocator, size: s64, old := null, align := true, zeroed := t
     return new, null
 }
 
-rewind :: (this: &C_Allocator, ptr: rawptr, align := true, location := #caller_location) {}
+rewind :: (this: &C_Allocator, ptr: rawptr, location := #caller_location) {}
 
 c_allocator := C_Allocator {}
 t_allocator := #import "arena".Arena { capacity = 16 * 1024 * 1024 }
