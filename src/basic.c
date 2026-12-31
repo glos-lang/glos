@@ -640,15 +640,15 @@ void arena_free(Arena *a) {
 }
 
 void arena_reset(Arena *a, const void *ptr) {
-    assert((const char *) ptr >= a->data && (const char *) ptr <= a->data + a->head);
-    a->head = (const char *) ptr - a->data;
-    a->head = (a->head + 7) & -8; // Alignment
+    assert(a->data != NULL);
+    uintptr_t base = (uintptr_t) a->data;
+    uintptr_t p = (uintptr_t) ptr;
+    assert(p >= base && p <= base + a->head);
+    a->head = ((size_t) (p - base) + 7) & ~(size_t) 7; // Alignment
+    assert(a->head <= a->committed);
 }
 
-void arena_reset_noalign(Arena *a, const void *ptr) {
-    assert((const char *) ptr >= a->data && (const char *) ptr <= a->data + a->head);
-    a->head = (const char *) ptr - a->data;
-}
+#define ARENA_COMMIT_CHUNK (64 * 1024)
 
 void *arena_alloc(Arena *a, size_t size) {
     if (!a->data) {
@@ -657,26 +657,43 @@ void *arena_alloc(Arena *a, size_t size) {
         }
 
 #ifdef PLATFORM_X86_64_WINDOWS
-        a->data = VirtualAlloc(NULL, a->capacity, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        a->data = VirtualAlloc(NULL, a->capacity, MEM_RESERVE, PAGE_NOACCESS);
 #else
-        a->data = mmap(NULL, a->capacity, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        if (a->data == MAP_FAILED) {
-            a->data = NULL;
-        }
+        void *p = mmap(NULL, a->capacity, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        a->data = (p == MAP_FAILED) ? NULL : p;
 #endif // PLATFORM_X86_64_WINDOWS
 
         assert(a->data != NULL);
     }
 
-    void *ptr = a->data + a->head;
     if (size == 0) {
-        return ptr;
+        return a->data + a->head;
     }
 
-    size = (size + 7) & -8; // Alignment
-    assert(a->head + size <= a->capacity);
+    size = (size + 7) & ~(size_t) 7; // Alignment
+    assert(size <= a->capacity - a->head);
 
-    a->head += size;
+    size_t end = a->head + size;
+    if (end > a->committed) {
+        size_t new_committed = (end + ARENA_COMMIT_CHUNK - 1) & ~((size_t) ARENA_COMMIT_CHUNK - 1);
+        if (new_committed > a->capacity) {
+            new_committed = a->capacity;
+        }
+
+        const size_t to_commit = new_committed - a->committed;
+
+#ifdef PLATFORM_X86_64_WINDOWS
+        const bool ok = VirtualAlloc(a->data + a->committed, to_commit, MEM_COMMIT, PAGE_READWRITE) != NULL;
+#else
+        const bool ok = mprotect(a->data + a->committed, to_commit, PROT_READ | PROT_WRITE) == 0;
+#endif // PLATFORM_X86_64_WINDOWS
+
+        assert(ok);
+        a->committed = new_committed;
+    }
+
+    void *ptr = a->data + a->head;
+    a->head = end;
     return memset(ptr, 0, size);
 }
 

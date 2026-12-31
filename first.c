@@ -444,9 +444,9 @@ static void build_glos(Cmd *cmd, size_t nprocs) {
 #endif // PLATFORM_X86_64_LINUX
 
 #ifdef PLATFORM_ARM64_MACOS
-        arena_reset_noalign(&default_arena, sv.data + sv.count);
+        SV sv2 = {0};
         cmd_push(cmd, "pkg-config", "--libs-only-L", "zlib", "libzstd");
-        sv.count += run_cmd_and_read_stdout(cmd).count;
+        sv2 = run_cmd_and_read_stdout(cmd);
 
         cmd_push(cmd, "c++");
         cmd_push(cmd, arena_sprintf(&temp_arena, "-Wl,-stack_size,0x%x", COMPILER_STACK_SIZE));
@@ -495,6 +495,17 @@ static void build_glos(Cmd *cmd, size_t nprocs) {
             }
             cmd_push(cmd, arena_sv_to_cstr(&temp_arena, arg));
         }
+
+#ifdef PLATFORM_ARM64_MACOS
+        while (sv2.count) {
+            const SV arg = sv_split_by_mut(&sv2, is_space);
+            if (arg.count == 0) {
+                continue;
+            }
+            cmd_push(cmd, arena_sv_to_cstr(&temp_arena, arg));
+        }
+#endif // PLATFORM_ARM64_MACOS
+
         arena_reset(&default_arena, sv.data);
 
         const char *name = cmd->data[0];

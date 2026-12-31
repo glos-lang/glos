@@ -364,6 +364,8 @@ int main(int argc, char **argv) {
         input_path = get_relative_path(parser.cwd, parser.root, &default_arena);
     }
 
+    perf_begin();
+
     // Import the builtin module
     compiler.builtin_module = import_std_module(&compiler, SV_Lit("builtin"));
 
@@ -403,6 +405,8 @@ int main(int argc, char **argv) {
             unreachable();
         }
     }
+
+    perf_end("Parsing");
 
     perf_begin();
     check_nodes(&compiler);

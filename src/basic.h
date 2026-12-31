@@ -353,12 +353,12 @@ void sb_push_quoted_char(SB *sb, char ch, char quote);
 typedef struct {
     char  *data;
     size_t head;
+    size_t committed;
     size_t capacity;
 } Arena;
 
 void arena_free(Arena *a);
 void arena_reset(Arena *a, const void *ptr);
-void arena_reset_noalign(Arena *a, const void *ptr);
 
 void *arena_alloc(Arena *a, size_t size);
 void *arena_clone(Arena *a, const void *data, size_t size);
