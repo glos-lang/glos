@@ -25,7 +25,7 @@ static void usage(FILE *f) {
         {"R", "             Run the program in the parent directory of the input"},
         {"o", "OUTPUT       Set the output path"},
         {"O", "LEVEL        Set the optimization level [0: None (Default), 1: Less, 2: Medium, 3: Aggressive]"},
-        {"j", "JOBS         Set the number of code generation threads [Default: all cores, 1 for -O2 and -O3]"},
+        {"j", "JOBS         Set the number of code generation threads"},
         {"L", "PATH         Add a library search path"},
         {"l", "NAME         Add a library"},
         {"-", "             End of compiler options. All following arguments are passed to the program if ran"},

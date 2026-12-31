@@ -309,10 +309,9 @@ void compiler_build(Compiler *c, const char *output_path) {
     c->llvm_attribute_byval = LLVMGetEnumAttributeKindForName("byval", strlen("byval"));
     c->llvm_attribute_inlinehint = LLVMGetEnumAttributeKindForName("inlinehint", strlen("inlinehint"));
 
-    // Separate modules cannot inline each other's functions, so optimized builds default to one module
     size_t jobs = c->jobs;
     if (!jobs) {
-        jobs = c->optimization_level <= O1 ? thread_hardware_count() : 1;
+        jobs = thread_hardware_count();
     }
 
 #ifdef PLATFORM_X86_64_WINDOWS
