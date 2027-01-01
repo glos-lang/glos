@@ -1,22 +1,7 @@
-Font :: struct {
-    face:       ft.Face
-    bytes:      []u8
-    hb_face:    &hb.Face
-    hb_font:    &hb.Font
-    fixed_ppem: f32
-    is_color:   bool
-    cur_size:   u32
-    fallback:   &Font
-
-    allocator:   Allocator
-    bytes_owned: bool
-}
-
-load_font_from_file :: inline (path: string, allocator := default_allocator) -> &Font, error {
-    return load_font_from_memory(os.read_file(path, flags = .BINARY, allocator = allocator)?, allocator = allocator, bytes_owned = true)
-}
-
-load_font_from_memory :: (bytes: []u8, allocator := default_allocator, bytes_owned := false) -> &Font, error {
+// This function is automatically called by the 'load_font_from_*()' functions. Only call this manually if you
+// want to load fonts in separate threads and thus need to ensure the OpenGL state is loaded beforehand in the
+// main thread.
+init_font_loader :: () {
     if !r_text_initialized {
         ft.to_error(ft.Init_FreeType(&r_text_ft_library))!
         r_text_hb_buffer = hb.buffer_create()
@@ -43,6 +28,28 @@ load_font_from_memory :: (bytes: []u8, allocator := default_allocator, bytes_own
 
         r_text_initialized = true
     }
+}
+
+Font :: struct {
+    face:       ft.Face
+    bytes:      []u8
+    hb_face:    &hb.Face
+    hb_font:    &hb.Font
+    fixed_ppem: f32
+    is_color:   bool
+    cur_size:   u32
+    fallback:   &Font
+
+    allocator:   Allocator
+    bytes_owned: bool
+}
+
+load_font_from_file :: inline (path: string, allocator := default_allocator) -> &Font, error {
+    return load_font_from_memory(os.read_file(path, flags = .BINARY, allocator = allocator)?, allocator = allocator, bytes_owned = true)
+}
+
+load_font_from_memory :: (bytes: []u8, allocator := default_allocator, bytes_owned := false) -> &Font, error {
+    init_font_loader()
 
     face: ft.Face
     ft.to_error(ft.New_Memory_Face(r_text_ft_library, bytes.data, ft.Long(bytes.count), 0, &face))?

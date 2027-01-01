@@ -68,6 +68,10 @@ to_s64 :: (this: string, base := 10) -> s64, error {
 }
 
 to_u64 :: (this: string, base := 10) -> u64, error {
+    if this.begins_with("-") {
+        C.Errno.EINVAL?
+    }
+
     cstr := this.to_temp_cstring()?
     defer temporary_allocator.rewind(rawptr(cstr))
 
