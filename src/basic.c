@@ -17,11 +17,13 @@ static bool  stderr_mode_saved = false;
 #include <sys/wait.h>
 #endif // PLATFORM_X86_64_WINDOWS
 
-static bool is_terminal(FILE *f) {
+static bool is_terminal(FILE *f)
+{
     return isatty(fileno(f));
 }
 
-static void basic_atexit(void) {
+static void basic_atexit(void)
+{
 #ifdef PLATFORM_X86_64_WINDOWS
     if (stdout_mode_saved) {
         HANDLE handle = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -50,7 +52,8 @@ static void basic_atexit(void) {
     sb_free(&default_sb);
 }
 
-void basic_init(void) {
+void basic_init(void)
+{
     atexit(basic_atexit);
 
 #ifdef PLATFORM_X86_64_WINDOWS
@@ -75,7 +78,8 @@ void basic_init(void) {
 }
 
 // ANSI printing
-bool ansi_set(FILE *f, ANSI ansi) {
+bool ansi_set(FILE *f, ANSI ansi)
+{
     bool has_ansi = false;
     if (is_terminal(f)) {
         switch (ansi & ANSI_COLOR_MASK) {
@@ -135,13 +139,15 @@ bool ansi_set(FILE *f, ANSI ansi) {
     return has_ansi;
 }
 
-void ansi_reset(FILE *f) {
+void ansi_reset(FILE *f)
+{
     if (is_terminal(f)) {
         fprintf(f, "\033[0m");
     }
 }
 
-void afprintf(FILE *f, ANSI ansi, const char *fmt, ...) {
+void afprintf(FILE *f, ANSI ansi, const char *fmt, ...)
+{
     const bool has_ansi = ansi_set(f, ansi);
 
     va_list args;
@@ -155,7 +161,8 @@ void afprintf(FILE *f, ANSI ansi, const char *fmt, ...) {
 }
 
 // Dynamic Array
-void da_resize(void **data, size_t *capacity, size_t size, size_t count) {
+void da_resize(void **data, size_t *capacity, size_t size, size_t count)
+{
     if (!count) {
         free(*data);
         *data = NULL;
@@ -185,7 +192,8 @@ void da_resize(void **data, size_t *capacity, size_t size, size_t count) {
 #define HT_LOAD     0.75
 #define HT_INIT_CAP DA_INIT_CAP
 
-u64 ht_hasheq_bytes(const void *a, const void *b, size_t n) {
+u64 ht_hasheq_bytes(const void *a, const void *b, size_t n)
+{
     if (b) {
         return memcmp(a, b, n) == 0;
     }
@@ -198,7 +206,8 @@ u64 ht_hasheq_bytes(const void *a, const void *b, size_t n) {
     return hash;
 }
 
-u64 ht_hasheq_cstr(const void *va, const void *vb, size_t n) {
+u64 ht_hasheq_cstr(const void *va, const void *vb, size_t n)
+{
     unused(n);
 
     const char *a = *(const char **) va;
@@ -214,7 +223,8 @@ u64 ht_hasheq_cstr(const void *va, const void *vb, size_t n) {
     return hash;
 }
 
-void *ht_find_impl(void *data, size_t capacity, HT_Layout layout, HT_Hasheq hasheq, const void *key) {
+void *ht_find_impl(void *data, size_t capacity, HT_Layout layout, HT_Hasheq hasheq, const void *key)
+{
     if (!hasheq) {
         hasheq = ht_hasheq_bytes;
     }
@@ -245,7 +255,8 @@ void *ht_find_impl(void *data, size_t capacity, HT_Layout layout, HT_Hasheq hash
     return tombstone;
 }
 
-u64 ht_hasheq_sv(const void *va, const void *vb, size_t n) {
+u64 ht_hasheq_sv(const void *va, const void *vb, size_t n)
+{
     unused(n);
 
     const SV a = *(const SV *) va;
@@ -256,11 +267,13 @@ u64 ht_hasheq_sv(const void *va, const void *vb, size_t n) {
     return ht_hasheq_bytes(a.data, NULL, a.count);
 }
 
-u64 ht_hash_combine(u64 a, u64 b) {
+u64 ht_hash_combine(u64 a, u64 b)
+{
     return a ^ (b + 0x9E3779B97F4A7C15ULL + (a << 6) + (a >> 2));
 }
 
-void *ht_get_impl(void *data, size_t capacity, HT_Layout layout, HT_Hasheq hasheq, const void *key) {
+void *ht_get_impl(void *data, size_t capacity, HT_Layout layout, HT_Hasheq hasheq, const void *key)
+{
     uint8_t *entry = (uint8_t *) ht_find_impl(data, capacity, layout, hasheq, key);
     return (entry && *entry == HT_OCCUPIED) ? entry + layout.value_offset : NULL;
 }
@@ -306,7 +319,8 @@ void *ht_set_impl(
     return dst + layout.value_offset;
 }
 
-void ht_delete_impl(void *data, size_t *count, size_t capacity, HT_Layout layout, HT_Hasheq hasheq, const void *key) {
+void ht_delete_impl(void *data, size_t *count, size_t capacity, HT_Layout layout, HT_Hasheq hasheq, const void *key)
+{
     uint8_t *entry = (uint8_t *) ht_find_impl(data, capacity, layout, hasheq, key);
     if (entry && *entry == HT_OCCUPIED) {
         *entry = HT_TOMBSTONE;
@@ -314,8 +328,8 @@ void ht_delete_impl(void *data, size_t *count, size_t capacity, HT_Layout layout
     }
 }
 
-bool ht_iter_impl(
-    void *data, size_t capacity, HT_Layout layout, bool *started, size_t *index, void **key, void **value) {
+bool ht_iter_impl(void *data, size_t capacity, HT_Layout layout, bool *started, size_t *index, void **key, void **value)
+{
     if (*started) {
         (*index)++;
     } else {
@@ -338,7 +352,8 @@ bool ht_iter_impl(
 // Hasher
 #define HASHER_FNV_PRIME 0x100000001B3
 
-void hasher_add_bytes(Hasher *h, const void *data, size_t count) {
+void hasher_add_bytes(Hasher *h, const void *data, size_t count)
+{
     const uint8_t *p = (const uint8_t *) data;
 
     u64    hash = h->hash;
@@ -366,7 +381,8 @@ void hasher_add_bytes(Hasher *h, const void *data, size_t count) {
     h->count += count;
 }
 
-void hasher_add_float(Hasher *h, double f) {
+void hasher_add_float(Hasher *h, double f)
+{
     if (f == 0.0) f = 0.0; // +0.0 and -0.0 have different bit representations
     if (f != f) {
         uint64_t nan = 0x7FF8000000000000;
@@ -376,7 +392,8 @@ void hasher_add_float(Hasher *h, double f) {
     }
 }
 
-u64 hasher_finish(Hasher h) {
+u64 hasher_finish(Hasher h)
+{
     uint64_t x = h.hash ^ h.count;
     x ^= x >> 30;
     x *= 0xbf58476d1ce4e5b9ULL;
@@ -387,11 +404,13 @@ u64 hasher_finish(Hasher h) {
 }
 
 // String View
-SV sv_from_cstr(const char *cstr) {
+SV sv_from_cstr(const char *cstr)
+{
     return (SV) {.data = cstr, .count = strlen(cstr)};
 }
 
-SV sv_strip_suffix(SV a, SV b) {
+SV sv_strip_suffix(SV a, SV b)
+{
     if (b.count) {
         while (sv_has_suffix(a, b)) {
             a.count -= b.count;
@@ -400,11 +419,13 @@ SV sv_strip_suffix(SV a, SV b) {
     return a;
 }
 
-bool sv_eq(SV a, SV b) {
+bool sv_eq(SV a, SV b)
+{
     return a.count == b.count && memcmp(a.data, b.data, b.count) == 0;
 }
 
-int sv_cmp(SV a, SV b) {
+int sv_cmp(SV a, SV b)
+{
     const int diff = memcmp(a.data, b.data, min(a.count, b.count));
     if (diff) {
         return diff;
@@ -412,11 +433,13 @@ int sv_cmp(SV a, SV b) {
     return (a.count > b.count) - (a.count < b.count);
 }
 
-bool sv_match(SV a, const char *b) {
+bool sv_match(SV a, const char *b)
+{
     return a.count == strlen(b) && memcmp(b, a.data, a.count) == 0;
 }
 
-bool sv_has_prefix(SV a, SV b) {
+bool sv_has_prefix(SV a, SV b)
+{
     if (b.count == 0) {
         return true;
     }
@@ -424,7 +447,8 @@ bool sv_has_prefix(SV a, SV b) {
     return a.count >= b.count && memcmp(a.data, b.data, b.count) == 0;
 }
 
-bool sv_has_suffix(SV a, SV b) {
+bool sv_has_suffix(SV a, SV b)
+{
     if (b.count == 0) {
         return true;
     }
@@ -432,7 +456,8 @@ bool sv_has_suffix(SV a, SV b) {
     return a.count >= b.count && memcmp(&a.data[a.count - b.count], b.data, b.count) == 0;
 }
 
-bool sv_find(SV s, char ch, size_t *index) {
+bool sv_find(SV s, char ch, size_t *index)
+{
     const char *p = memchr(s.data, ch, s.count);
     if (!p) {
         return false;
@@ -444,7 +469,8 @@ bool sv_find(SV s, char ch, size_t *index) {
     return true;
 }
 
-SV sv_trim(SV s, char ch) {
+SV sv_trim(SV s, char ch)
+{
     while (s.count && *s.data == ch) {
         s.data++;
         s.count--;
@@ -457,11 +483,13 @@ SV sv_trim(SV s, char ch) {
     return s;
 }
 
-SV sv_drop(SV s, size_t count) {
+SV sv_drop(SV s, size_t count)
+{
     return sv_drop_mut(&s, count);
 }
 
-SV sv_drop_mut(SV *s, size_t count) {
+SV sv_drop_mut(SV *s, size_t count)
+{
     count = min(count, s->count);
     const SV result = (SV) {.data = s->data, .count = count};
     s->data += count;
@@ -469,7 +497,8 @@ SV sv_drop_mut(SV *s, size_t count) {
     return result;
 }
 
-SV sv_drop_while_mut(SV *s, bool (*f)(char ch)) {
+SV sv_drop_while_mut(SV *s, bool (*f)(char ch))
+{
     SV result = *s;
     while (s->count) {
         if (!f(*s->data)) {
@@ -484,11 +513,13 @@ SV sv_drop_while_mut(SV *s, bool (*f)(char ch)) {
     return result;
 }
 
-SV sv_split(SV s, char ch) {
+SV sv_split(SV s, char ch)
+{
     return sv_split_mut(&s, ch);
 }
 
-SV sv_split_mut(SV *s, char ch) {
+SV sv_split_mut(SV *s, char ch)
+{
     const char *p = memchr(s->data, ch, s->count);
     if (!p) {
         const SV result = *s;
@@ -503,11 +534,13 @@ SV sv_split_mut(SV *s, char ch) {
     return result;
 }
 
-SV sv_split_by(SV s, bool (*f)(char ch)) {
+SV sv_split_by(SV s, bool (*f)(char ch))
+{
     return sv_split_by_mut(&s, f);
 }
 
-SV sv_split_by_mut(SV *s, bool (*f)(char ch)) {
+SV sv_split_by_mut(SV *s, bool (*f)(char ch))
+{
     for (size_t i = 0; i < s->count; i++) {
         if (f(s->data[i])) {
             const SV result = (SV) {.data = s->data, .count = i};
@@ -524,7 +557,8 @@ SV sv_split_by_mut(SV *s, bool (*f)(char ch)) {
 }
 
 // String Builder
-void sb_sprintf(SB *sb, const char *fmt, ...) {
+void sb_sprintf(SB *sb, const char *fmt, ...)
+{
     va_list args;
     va_start(args, fmt);
     const int n = vsnprintf(NULL, 0, fmt, args);
@@ -539,22 +573,26 @@ void sb_sprintf(SB *sb, const char *fmt, ...) {
     va_end(args);
 }
 
-void sb_push_sv(SB *sb, SV sv) {
+void sb_push_sv(SB *sb, SV sv)
+{
     sb_push_many(sb, sv.data, sv.count);
 }
 
-void sb_push_cstr(SB *sb, const char *cstr) {
+void sb_push_cstr(SB *sb, const char *cstr)
+{
     sb_push_many(sb, cstr, strlen(cstr));
 }
 
 THREAD_LOCAL SB default_sb;
 
 // Characters
-bool is_space(char ch) {
+bool is_space(char ch)
+{
     return isspace(ch);
 }
 
-void print_char_safe(FILE *f, char ch) {
+void print_char_safe(FILE *f, char ch)
+{
     const uint8_t c = ch;
     if ((c >= 32 && c < 127) || (is_space(c) && c != 0xB)) {
         fputc(c, f);
@@ -568,7 +606,8 @@ void print_char_safe(FILE *f, char ch) {
     }
 }
 
-void sb_push_quoted_char(SB *sb, char ch, char quote) {
+void sb_push_quoted_char(SB *sb, char ch, char quote)
+{
     switch (ch) {
     case 033:
         sb_push_cstr(sb, "\\e");
@@ -625,7 +664,8 @@ void sb_push_quoted_char(SB *sb, char ch, char quote) {
 }
 
 // Arena Allocator
-void arena_free(Arena *a) {
+void arena_free(Arena *a)
+{
     if (!a->data) {
         return;
     }
@@ -639,7 +679,8 @@ void arena_free(Arena *a) {
     memset(a, 0, sizeof(*a));
 }
 
-void arena_reset(Arena *a, const void *ptr) {
+void arena_reset(Arena *a, const void *ptr)
+{
     assert(a->data != NULL);
     uintptr_t base = (uintptr_t) a->data;
     uintptr_t p = (uintptr_t) ptr;
@@ -650,7 +691,8 @@ void arena_reset(Arena *a, const void *ptr) {
 
 #define ARENA_COMMIT_CHUNK (64 * 1024)
 
-void *arena_alloc(Arena *a, size_t size) {
+void *arena_alloc(Arena *a, size_t size)
+{
     if (!a->data) {
         if (!a->capacity) {
             a->capacity = 256 * 1024 * 1024;
@@ -697,11 +739,13 @@ void *arena_alloc(Arena *a, size_t size) {
     return memset(ptr, 0, size);
 }
 
-void *arena_clone(Arena *a, const void *data, size_t size) {
+void *arena_clone(Arena *a, const void *data, size_t size)
+{
     return memcpy(arena_alloc(a, size), data, size);
 }
 
-char *arena_sprintf(Arena *a, const char *fmt, ...) {
+char *arena_sprintf(Arena *a, const char *fmt, ...)
+{
     va_list args;
     va_start(args, fmt);
     const int n = vsnprintf(NULL, 0, fmt, args);
@@ -717,19 +761,22 @@ char *arena_sprintf(Arena *a, const char *fmt, ...) {
     return result;
 }
 
-char *arena_sv_to_cstr(Arena *a, SV sv) {
+char *arena_sv_to_cstr(Arena *a, SV sv)
+{
     char *p = memcpy(arena_alloc(a, sv.count + 1), sv.data, sv.count);
     p[sv.count] = '\0';
     return p;
 }
 
-char *arena_sb_to_cstr(Arena *a, SB *sb, size_t start) {
+char *arena_sb_to_cstr(Arena *a, SB *sb, size_t start)
+{
     char *p = arena_sv_to_cstr(a, (SV) {.data = sb->data + start, .count = sb->count - start});
     sb->count = start;
     return p;
 }
 
-SV arena_sb_to_sv(Arena *a, SB *sb, size_t start) {
+SV arena_sb_to_sv(Arena *a, SB *sb, size_t start)
+{
     SV sv = {.data = sb->data + start, .count = sb->count - start};
     sv.data = arena_clone(a, sv.data, sv.count);
     sb->count = start;
@@ -740,7 +787,8 @@ THREAD_LOCAL Arena temp_arena = {.capacity = 16 * 1024 * 1024};
 Arena              default_arena;
 
 // FS
-bool read_fp(FILE *f, SV *out, Arena *a, bool convert_windows_line_endings_to_unix) {
+bool read_fp(FILE *f, SV *out, Arena *a, bool convert_windows_line_endings_to_unix)
+{
     bool result = true;
 
     char  *start = arena_alloc(a, 0);
@@ -797,7 +845,8 @@ defer:
     return result;
 }
 
-bool read_file(const char *path, SV *out, Arena *a, bool convert_windows_line_endings_to_unix) {
+bool read_file(const char *path, SV *out, Arena *a, bool convert_windows_line_endings_to_unix)
+{
     bool result = true;
 
     FILE *f = fopen(path, "r");
@@ -817,7 +866,8 @@ defer:
     return result;
 }
 
-bool rename_path(const char *old, const char *new) {
+bool rename_path(const char *old, const char *new)
+{
 #ifdef PLATFORM_X86_64_WINDOWS
     return MoveFileEx(old, new, MOVEFILE_REPLACE_EXISTING) != 0;
 #else
@@ -825,7 +875,8 @@ bool rename_path(const char *old, const char *new) {
 #endif // PLATFORM_X86_64_WINDOWS
 }
 
-bool delete_file(const char *path) {
+bool delete_file(const char *path)
+{
 #ifdef PLATFORM_X86_64_WINDOWS
     return DeleteFileA(path);
 #else
@@ -833,7 +884,8 @@ bool delete_file(const char *path) {
 #endif // PLATFORM_X86_64_WINDOWS
 }
 
-bool create_directory(const char *path) {
+bool create_directory(const char *path)
+{
 #ifdef PLATFORM_X86_64_WINDOWS
     const int result = _mkdir(path);
 #else
@@ -843,7 +895,8 @@ bool create_directory(const char *path) {
     return result >= 0 || errno == EEXIST;
 }
 
-bool file_exists(const char *path) {
+bool file_exists(const char *path)
+{
 #ifdef PLATFORM_X86_64_WINDOWS
     return _access(path, 0) == 0;
 #else
@@ -851,7 +904,8 @@ bool file_exists(const char *path) {
 #endif // PLATFORM_X86_64_WINDOWS
 }
 
-bool directory_exists(const char *path) {
+bool directory_exists(const char *path)
+{
     struct stat info;
     if (stat(path, &info) != 0) {
         return false;
@@ -859,7 +913,8 @@ bool directory_exists(const char *path) {
     return (info.st_mode & S_IFDIR) != 0;
 }
 
-u64 get_modified_time(const char *path) {
+u64 get_modified_time(const char *path)
+{
 #ifdef PLATFORM_X86_64_WINDOWS
     WIN32_FILE_ATTRIBUTE_DATA data;
     if (!GetFileAttributesExA(path, GetFileExInfoStandard, &data)) {
@@ -885,7 +940,8 @@ u64 get_modified_time(const char *path) {
 #endif // PLATFORM_X86_64_WINDOWS
 }
 
-bool is_cmd_available_in_path(const char *cmd) {
+bool is_cmd_available_in_path(const char *cmd)
+{
 #ifdef PLATFORM_X86_64_WINDOWS
 #define X_OK        0
 #define PATH_DELIM  ';'
@@ -913,21 +969,24 @@ bool is_cmd_available_in_path(const char *cmd) {
     return false;
 }
 
-const char *temp_replace_suffix(const char *path, const char *old, const char *new) {
+const char *temp_replace_suffix(const char *path, const char *old, const char *new)
+{
     const SV base = sv_strip_suffix(sv_from_cstr(path), sv_from_cstr(old));
     return arena_sprintf(&temp_arena, SV_Fmt "%s", SV_Arg(base), new);
 }
 
 DA(const char *) temporary_files;
 
-void temporary_files_push(const char *path) {
+void temporary_files_push(const char *path)
+{
     const size_t size = strlen(path) + 1;
     char        *copy = malloc(size);
     memcpy(copy, path, size);
     da_push(&temporary_files, copy);
 }
 
-void temporary_files_cleanup(void) {
+void temporary_files_cleanup(void)
+{
     for (size_t i = 0; i < temporary_files.count; i++) {
         const char *it = temporary_files.data[i];
         delete_file(it);
@@ -937,7 +996,8 @@ void temporary_files_cleanup(void) {
 }
 
 // Paths
-static bool path_is_rooted(SV path) {
+static bool path_is_rooted(SV path)
+{
 #ifdef PLATFORM_X86_64_WINDOWS
     if (path.count >= 2 && isalpha(path.data[0]) && path.data[1] == ':') {
         return true;
@@ -947,7 +1007,8 @@ static bool path_is_rooted(SV path) {
     return path.count >= 1 && path.data[0] == '/';
 }
 
-SV get_cwd(Arena *a) {
+SV get_cwd(Arena *a)
+{
     SV           result = {0};
     const size_t start = default_sb.count;
 
@@ -982,7 +1043,8 @@ defer:
     return result;
 }
 
-bool set_cwd(SV path) {
+bool set_cwd(SV path)
+{
     const char *cstr = arena_sv_to_cstr(&temp_arena, path);
 
 #ifdef PLATFORM_X86_64_WINDOWS
@@ -995,7 +1057,8 @@ bool set_cwd(SV path) {
     return result;
 }
 
-static bool is_path_separator(char ch) {
+static bool is_path_separator(char ch)
+{
 #ifdef PLATFORM_X86_64_WINDOWS
     return ch == '/' || ch == '\\';
 #else
@@ -1004,7 +1067,8 @@ static bool is_path_separator(char ch) {
 }
 
 // `cwd` must be absolute
-const char *get_absolute_path(SV cwd, SV path, Arena *a) {
+const char *get_absolute_path(SV cwd, SV path, Arena *a)
+{
     const size_t start = default_sb.count;
 
     if (path_is_rooted(path)) {
@@ -1072,7 +1136,8 @@ const char *get_absolute_path(SV cwd, SV path, Arena *a) {
 }
 
 // `cwd` and `path` must be absolute
-const char *get_relative_path(SV cwd, SV path, Arena *a) {
+const char *get_relative_path(SV cwd, SV path, Arena *a)
+{
     const size_t start = default_sb.count;
     while (cwd.count && path.count) {
         const SV cwd_component = sv_split(cwd, '/');
@@ -1108,7 +1173,8 @@ const char *get_relative_path(SV cwd, SV path, Arena *a) {
 }
 
 // `path` must be absolute
-const char *get_parent_dir_path(const char *path, Arena *a) {
+const char *get_parent_dir_path(const char *path, Arena *a)
+{
     SV sv = sv_from_cstr(path);
     if (sv.count && sv.data[sv.count - 1] == '/') {
         // The way everything is designed, this means that `path` is root
@@ -1136,7 +1202,8 @@ const char *get_parent_dir_path(const char *path, Arena *a) {
     return arena_sv_to_cstr(a, sv);
 }
 
-SV get_self_path(Arena *a) {
+SV get_self_path(Arena *a)
+{
     SV          result = {0};
     const void *checkpoint = arena_alloc(a, 0);
 
@@ -1207,7 +1274,8 @@ defer:
 }
 
 #ifdef PLATFORM_X86_64_WINDOWS
-void unixify_path_separators_inplace(char *data, size_t count) {
+void unixify_path_separators_inplace(char *data, size_t count)
+{
     for (size_t i = 0; i < count; i++) {
         if (data[i] == '\\') {
             data[i] = '/';
@@ -1217,7 +1285,8 @@ void unixify_path_separators_inplace(char *data, size_t count) {
 #endif // PLATFORM_X86_64_WINDOWS
 
 // Processes
-void cmd_show(Cmd cmd, FILE *f) {
+void cmd_show(Cmd cmd, FILE *f)
+{
     fprintf(f, "$");
     for (size_t i = 0; i < cmd.count; i++) {
         fprintf(f, " %s", cmd.data[i]);
@@ -1225,7 +1294,8 @@ void cmd_show(Cmd cmd, FILE *f) {
     fprintf(f, "\n");
 }
 
-Proc cmd_run_async(Cmd *c, Cmd_Stdio stdio) {
+Proc cmd_run_async(Cmd *c, Cmd_Capture in, Cmd_Capture out, Cmd_Capture err)
+{
 #ifdef PLATFORM_X86_64_WINDOWS
     STARTUPINFOA si;
     ZeroMemory(&si, sizeof(si));
@@ -1237,7 +1307,7 @@ Proc cmd_run_async(Cmd *c, Cmd_Stdio stdio) {
     sa.lpSecurityDescriptor = NULL;
 
     HANDLE stdout_pipe_read = NULL, stdout_pipe_write = NULL;
-    if (stdio.out) {
+    if (out) {
         if (!CreatePipe(&stdout_pipe_read, &stdout_pipe_write, &sa, 0)) {
             return (Proc) {.id = PROC_INVALID};
         }
@@ -1247,7 +1317,7 @@ Proc cmd_run_async(Cmd *c, Cmd_Stdio stdio) {
     }
 
     HANDLE stderr_pipe_read = NULL, stderr_pipe_write = NULL;
-    if (stdio.err) {
+    if (err) {
         if (!CreatePipe(&stderr_pipe_read, &stderr_pipe_write, &sa, 0)) {
             return (Proc) {.id = PROC_INVALID};
         }
@@ -1257,7 +1327,7 @@ Proc cmd_run_async(Cmd *c, Cmd_Stdio stdio) {
     }
 
     HANDLE stdin_pipe_read = NULL, stdin_pipe_write = NULL;
-    if (stdio.in) {
+    if (in) {
         if (!CreatePipe(&stdin_pipe_read, &stdin_pipe_write, &sa, 0)) {
             return (Proc) {.id = PROC_INVALID};
         }
@@ -1326,45 +1396,53 @@ Proc cmd_run_async(Cmd *c, Cmd_Stdio stdio) {
     sb_free(&sb);
     CloseHandle(piProcInfo.hThread);
 
-    if (stdio.out) {
+    Proc proc = {.id = piProcInfo.hProcess};
+    if (out) {
         CloseHandle(stdout_pipe_write);
-        *stdio.out = _fdopen(_open_osfhandle((intptr_t) stdout_pipe_read, _O_RDONLY), "r");
+        if (out == CC_TEXT) {
+            proc.out = _fdopen(_open_osfhandle((intptr_t) stdout_pipe_read, _O_RDONLY | O_TEXT), "r");
+        } else {
+            proc.out = _fdopen(_open_osfhandle((intptr_t) stdout_pipe_read, _O_RDONLY | O_BINARY), "rb");
+        }
     }
 
-    if (stdio.err) {
+    if (err) {
         CloseHandle(stderr_pipe_write);
-        *stdio.err = _fdopen(_open_osfhandle((intptr_t) stderr_pipe_read, _O_RDONLY), "r");
+        if (err == CC_TEXT) {
+            proc.err = _fdopen(_open_osfhandle((intptr_t) stderr_pipe_read, _O_RDONLY | O_TEXT), "r");
+        } else {
+            proc.err = _fdopen(_open_osfhandle((intptr_t) stderr_pipe_read, _O_RDONLY | O_BINARY), "rb");
+        }
     }
 
-    if (stdio.in) {
+    if (in) {
         CloseHandle(stdin_pipe_read);
-        *stdio.in = _fdopen(_open_osfhandle((intptr_t) stdin_pipe_write, _O_WRONLY), "w");
+        if (in == CC_TEXT) {
+            proc.in = _fdopen(_open_osfhandle((intptr_t) stdin_pipe_write, _O_WRONLY | O_TEXT), "w");
+        } else {
+            proc.in = _fdopen(_open_osfhandle((intptr_t) stdin_pipe_write, _O_WRONLY | O_BINARY), "wb");
+        }
     }
 
-    return (Proc) {
-        .id = piProcInfo.hProcess,
-        .in = (stdio.in) ? *stdio.in : NULL,
-        .out = (stdio.out) ? *stdio.out : NULL,
-        .err = (stdio.err) ? *stdio.err : NULL,
-    };
+    return proc;
 #else
-    int in[2] = {0};
-    int out[2] = {0};
-    int err[2] = {0};
-    int fail[2] = {0};
-    if (pipe(fail) < 0 || fcntl(fail[1], F_SETFD, FD_CLOEXEC) < 0) {
+    int inp[2] = {0};
+    int outp[2] = {0};
+    int errp[2] = {0};
+    int failp[2] = {0};
+    if (pipe(failp) < 0 || fcntl(failp[1], F_SETFD, FD_CLOEXEC) < 0) {
         return (Proc) {.id = PROC_INVALID};
     }
 
-    if (stdio.in && pipe(in) < 0) {
+    if (in && pipe(inp) < 0) {
         return (Proc) {.id = PROC_INVALID};
     }
 
-    if (stdio.out && pipe(out) < 0) {
+    if (out && pipe(outp) < 0) {
         return (Proc) {.id = PROC_INVALID};
     }
 
-    if (stdio.err && pipe(err) < 0) {
+    if (err && pipe(errp) < 0) {
         return (Proc) {.id = PROC_INVALID};
     }
 
@@ -1374,79 +1452,76 @@ Proc cmd_run_async(Cmd *c, Cmd_Stdio stdio) {
     }
 
     if (!id) {
-        if (stdio.in) {
-            close(in[1]);
-            dup2(in[0], STDIN_FILENO);
-            close(in[0]);
+        if (in) {
+            close(inp[1]);
+            dup2(inp[0], STDIN_FILENO);
+            close(inp[0]);
         }
 
-        if (stdio.out) {
-            close(out[0]);
-            dup2(out[1], STDOUT_FILENO);
-            close(out[1]);
+        if (out) {
+            close(outp[0]);
+            dup2(outp[1], STDOUT_FILENO);
+            close(outp[1]);
         }
 
-        if (stdio.err) {
-            close(err[0]);
-            dup2(err[1], STDERR_FILENO);
-            close(err[1]);
+        if (err) {
+            close(errp[0]);
+            dup2(errp[1], STDERR_FILENO);
+            close(errp[1]);
         }
 
         da_push(c, NULL);
 
-        close(fail[0]);
+        close(failp[0]);
         execvp(*c->data, (char *const *) c->data);
-        write(fail[1], "E", 1);
-        close(fail[1]);
+        write(failp[1], "E", 1);
+        close(failp[1]);
         exit(127);
     }
 
     c->count = 0;
 
-    close(fail[1]);
+    close(failp[1]);
     char       buffer[1];
-    const long count = read(fail[0], buffer, sizeof(buffer));
-    close(fail[0]);
+    const long count = read(failp[0], buffer, sizeof(buffer));
+    close(failp[0]);
 
     if (count > 0) {
         waitpid(id, NULL, 0); // Wait for the child to kill itself so it doesn't become a zombie
         return (Proc) {.id = PROC_INVALID};
     }
 
-    if (stdio.in) {
-        close(in[0]);
-        *stdio.in = fdopen(in[1], "w");
-        if (!*stdio.in) {
-            close(in[1]);
+    Proc proc = {.id = id};
+    if (in) {
+        close(inp[0]);
+        proc.in = fdopen(inp[1], "w");
+        if (!proc.in) {
+            close(inp[1]);
         }
     }
 
-    if (stdio.out) {
-        close(out[1]);
-        *stdio.out = fdopen(out[0], "r");
-        if (!*stdio.out) {
-            close(out[0]);
+    if (out) {
+        close(outp[1]);
+        proc.out = fdopen(outp[0], "r");
+        if (!proc.out) {
+            close(outp[0]);
         }
     }
 
-    if (stdio.err) {
-        close(err[1]);
-        *stdio.err = fdopen(err[0], "r");
-        if (!*stdio.err) {
-            close(err[0]);
+    if (err) {
+        close(errp[1]);
+        proc.err = fdopen(errp[0], "r");
+        if (!proc.err) {
+            close(errp[0]);
         }
     }
 
-    return (Proc) {
-        .id = id,
-        .in = (stdio.in) ? *stdio.in : NULL,
-        .out = (stdio.out) ? *stdio.out : NULL,
-        .err = (stdio.err) ? *stdio.err : NULL,
-    };
+    return proc;
 #endif // PLATFORM_X86_64_WINDOWS
 }
 
-int cmd_wait(Proc proc) {
+int proc_wait(Proc proc)
+{
     if (proc.id == PROC_INVALID) {
         return 1;
     }
@@ -1502,11 +1577,13 @@ int cmd_wait(Proc proc) {
 #endif // PLATFORM_X86_64_WINDOWS
 }
 
-int cmd_run_sync(Cmd *c, Cmd_Stdio stdio) {
-    return cmd_wait(cmd_run_async(c, stdio));
+int cmd_run_sync(Cmd *c)
+{
+    return proc_wait(cmd_run_async(c, CC_NOP, CC_NOP, CC_NOP));
 }
 
-bool procs_push(Procs *ps, Proc p) {
+bool procs_push(Procs *ps, Proc p)
+{
     if (p.id == PROC_INVALID) {
         return false;
     }
@@ -1519,7 +1596,8 @@ bool procs_push(Procs *ps, Proc p) {
     return procs_flush(ps);
 }
 
-bool procs_flush(Procs *ps) {
+bool procs_flush(Procs *ps)
+{
     bool ok = true;
     for (size_t i = 0; i < ps->count; i++) {
         const Proc it = ps->data[i];
@@ -1527,7 +1605,7 @@ bool procs_flush(Procs *ps) {
             ps->callback_before_wait(it);
         }
 
-        const int code = cmd_wait(it);
+        const int code = proc_wait(it);
         if (code != 0) {
             ok = false;
         }
@@ -1541,7 +1619,8 @@ bool procs_flush(Procs *ps) {
 #ifdef PROFILING
 struct timespec global_profiler;
 
-void perf_print(const char *label) {
+void perf_print(const char *label)
+{
     struct timespec now;
     timespec_get(&now, TIME_UTC);
     printf(

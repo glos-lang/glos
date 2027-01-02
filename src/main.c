@@ -6,7 +6,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-static void usage(FILE *f) {
+static void usage(FILE *f)
+{
     afprintf(f, ANSI_COLOR_CYAN | ANSI_BOLD, "Usage:\n");
     afprintf(f, ANSI_COLOR_GREEN | ANSI_BOLD, "    glos");
     fprintf(
@@ -37,7 +38,8 @@ static void usage(FILE *f) {
     }
 }
 
-static const char *shift(int *argc, char ***argv, const char *expected) {
+static const char *shift(int *argc, char ***argv, const char *expected)
+{
     if (*argc <= 0) {
         error_standalone(EK_ERROR, "%s not provided\n", expected);
         usage(stderr);
@@ -48,7 +50,8 @@ static const char *shift(int *argc, char ***argv, const char *expected) {
     return *(*argv)++;
 }
 
-static const char *get_path_last(const char *path) {
+static const char *get_path_last(const char *path)
+{
     SV sv = sv_from_cstr(path);
     if (sv.count && sv.data[sv.count - 1] == '/') {
         sv.count--;
@@ -63,7 +66,8 @@ static const char *get_path_last(const char *path) {
     return NULL;
 }
 
-static const char *get_temp_file_path(void) {
+static const char *get_temp_file_path(void)
+{
 #ifdef PLATFORM_X86_64_WINDOWS
     static char dir[MAX_PATH + 1];
     static char path[MAX_PATH + 1];
@@ -92,7 +96,8 @@ static const char *get_temp_file_path(void) {
 #endif // PLATFORM_X86_64_WINDOWS
 }
 
-static const char *get_std_path(Arena *a, SV sv) {
+static const char *get_std_path(Arena *a, SV sv)
+{
     for (size_t i = sv.count; i; i--) {
         if (sv.data[i - 1] == '/') {
             sv.count = i;
@@ -103,7 +108,8 @@ static const char *get_std_path(Arena *a, SV sv) {
     return arena_sprintf(a, SV_Fmt "std", SV_Arg(sv));
 }
 
-static Module *import_std_module(Compiler *c, SV name) {
+static Module *import_std_module(Compiler *c, SV name)
+{
     const SV    root = c->parser->std;
     const char *absolute_path = get_absolute_path(root, name, &default_arena);
     assert(directory_exists(absolute_path));
@@ -139,7 +145,8 @@ static Module *import_std_module(Compiler *c, SV name) {
     return module;
 }
 
-int main(int argc, char **argv) {
+int main(int argc, char **argv)
+{
     basic_init();
     atexit(warnings_flush);
 
@@ -412,7 +419,8 @@ int main(int argc, char **argv) {
     check_nodes(&compiler);
     perf_end("Analysis");
 
-    ll_foreach(it, &modules) {
+    ll_foreach(it, &modules)
+    {
         SV path = {0};
         if (it == compiler.main_module) {
             path = parser.root;
@@ -437,13 +445,13 @@ int main(int argc, char **argv) {
         cmd_push(&cmd, output_path);
         cmd_push_many(&cmd, argv, argc);
 
-        const Proc child_proc = cmd_run_async(&cmd, (Cmd_Stdio) {0});
+        const Proc child_proc = cmd_run_async(&cmd, CC_NOP, CC_NOP, CC_NOP);
         if (child_proc.id == PROC_INVALID) {
             error_standalone(EK_ERROR, "Could not start process '%s'", output_path);
             exit(1);
         }
 
-        result = cmd_wait(child_proc);
+        result = proc_wait(child_proc);
         if (run_in_parent) {
             set_cwd(cwd);
         }

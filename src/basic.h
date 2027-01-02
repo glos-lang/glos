@@ -415,12 +415,6 @@ typedef DA(const char *) Cmd;
 
 void cmd_show(Cmd cmd, FILE *f);
 
-typedef struct {
-    FILE **in;
-    FILE **out;
-    FILE **err;
-} Cmd_Stdio;
-
 #ifdef PLATFORM_X86_64_WINDOWS
 typedef struct {
     HANDLE id;
@@ -441,9 +435,15 @@ typedef struct {
 #define PROC_INVALID -1
 #endif // PLATFORM_X86_64_WINDOWS
 
-Proc cmd_run_async(Cmd *c, Cmd_Stdio stdio);
-int  cmd_run_sync(Cmd *c, Cmd_Stdio stdio);
-int  cmd_wait(Proc proc);
+typedef enum {
+    CC_NOP,
+    CC_TEXT,
+    CC_BINARY,
+} Cmd_Capture;
+
+Proc cmd_run_async(Cmd *c, Cmd_Capture in, Cmd_Capture out, Cmd_Capture err);
+int  cmd_run_sync(Cmd *c);
+int  proc_wait(Proc proc);
 
 typedef struct {
     Proc  *data;

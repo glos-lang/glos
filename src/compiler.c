@@ -494,7 +494,7 @@ void compiler_build(Compiler *c, const char *output_path) {
                 exit(1);
             }
 
-            const int code = cmd_wait(proc);
+            const int code = proc_wait(proc);
             if (code) {
                 error_standalone(EK_ERROR, "Process 'xcrun' exited abnormally with code %d", code);
                 exit(1);
@@ -524,7 +524,7 @@ void compiler_build(Compiler *c, const char *output_path) {
                 exit(1);
             }
 
-            const int code = cmd_wait(proc);
+            const int code = proc_wait(proc);
             if (code) {
                 error_standalone(EK_ERROR, "Process 'xcrun' exited abnormally with code %d", code);
                 exit(1);

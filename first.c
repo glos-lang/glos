@@ -28,7 +28,8 @@
 static void error(const char *fmt, ...) Printf_Like(1);
 static void error_at(const char *path, size_t row, size_t col, const char *fmt, ...) Printf_Like(4);
 
-static void error(const char *fmt, ...) {
+static void error(const char *fmt, ...)
+{
     afprintf(stderr, ANSI_COLOR_RED | ANSI_BOLD, "Error:");
     fprintf(stderr, " ");
     va_list args;
@@ -38,7 +39,8 @@ static void error(const char *fmt, ...) {
     fprintf(stderr, "\n");
 }
 
-static void note(const char *fmt, ...) {
+static void note(const char *fmt, ...)
+{
     afprintf(stderr, ANSI_COLOR_YELLOW | ANSI_BOLD, "Note:");
     fprintf(stderr, " ");
     va_list args;
@@ -48,7 +50,8 @@ static void note(const char *fmt, ...) {
     fprintf(stderr, "\n");
 }
 
-static void warning(const char *fmt, ...) {
+static void warning(const char *fmt, ...)
+{
     afprintf(stderr, ANSI_COLOR_YELLOW | ANSI_BOLD, "Warning:");
     fprintf(stderr, " ");
     va_list args;
@@ -58,7 +61,8 @@ static void warning(const char *fmt, ...) {
     fprintf(stderr, "\n");
 }
 
-static void error_at(const char *path, size_t row, size_t col, const char *fmt, ...) {
+static void error_at(const char *path, size_t row, size_t col, const char *fmt, ...)
+{
     afprintf(stderr, ANSI_BOLD | ANSI_UNDERLINE, "%s:%zu:%zu:", path, row, col);
     fprintf(stderr, " ");
     afprintf(stderr, ANSI_COLOR_RED | ANSI_BOLD, "Error:");
@@ -70,7 +74,8 @@ static void error_at(const char *path, size_t row, size_t col, const char *fmt, 
     fprintf(stderr, "\n");
 }
 
-static size_t get_processor_count(void) {
+static size_t get_processor_count(void)
+{
 #ifdef PLATFORM_X86_64_LINUX
     long nprocs = sysconf(_SC_NPROCESSORS_ONLN);
     if (nprocs < 1) {
@@ -95,7 +100,8 @@ static size_t get_processor_count(void) {
 #endif // PLATFORM_ARM64_MACOS
 }
 
-static void usage(FILE *f, const char *program) {
+static void usage(FILE *f, const char *program)
+{
     afprintf(f, ANSI_COLOR_CYAN | ANSI_BOLD, "Usage:\n");
     afprintf(f, ANSI_COLOR_GREEN | ANSI_BOLD, "    %s", program);
     fprintf(
@@ -130,7 +136,8 @@ static void usage(FILE *f, const char *program) {
         get_processor_count());
 }
 
-static const char *shift(int *argc, char ***argv, const char *program, const char *expected) {
+static const char *shift(int *argc, char ***argv, const char *program, const char *expected)
+{
     if (*argc <= 0) {
         error("%s not provided\n", expected);
         usage(stderr, program);
@@ -141,28 +148,28 @@ static const char *shift(int *argc, char ***argv, const char *program, const cha
     return *(*argv)++;
 }
 
-static SV run_cmd_and_read_stdout(Cmd *cmd) {
+static SV run_cmd_and_read_stdout(Cmd *cmd)
+{
     const char *name = cmd->data[0];
 
-    FILE *out = NULL;
-    Proc  proc = cmd_run_async(cmd, (Cmd_Stdio) {.out = &out});
+    Proc proc = cmd_run_async(cmd, CC_NOP, CC_TEXT, CC_NOP);
     if (proc.id == PROC_INVALID) {
         error("Could not execute command '%s'", name);
         exit(1);
     }
 
-    if (!out) {
+    if (!proc.out) {
         error("Could not open standard output of command '%s'", name);
         exit(1);
     }
 
     SV sv = {0};
-    if (!read_fp(out, &sv, &default_arena, true)) {
+    if (!read_fp(proc.out, &sv, &default_arena, true)) {
         error("Could not read standard output of command '%s'", name);
         exit(1);
     }
 
-    int result = cmd_wait(proc);
+    int result = proc_wait(proc);
     if (result) {
         error("Command '%s' exited abnormally with code %d", name, result);
         exit(1);
@@ -171,7 +178,8 @@ static SV run_cmd_and_read_stdout(Cmd *cmd) {
 }
 
 #ifdef PLATFORM_X86_64_WINDOWS
-static void filter_cl_exe_output(Proc proc) {
+static void filter_cl_exe_output(Proc proc)
+{
     SV sv = {0};
     if (!read_fp(proc.out, &sv, &default_arena, true)) {
         error("Could not read standard output of 'cl.exe'");
@@ -188,7 +196,8 @@ static void filter_cl_exe_output(Proc proc) {
 }
 #endif // PLATFORM_X86_64_WINDOWS
 
-static void ensure_llvm(Cmd *cmd) {
+static void ensure_llvm(Cmd *cmd)
+{
 #define URL_COMMON "https://github.com/glos-lang/llvm/releases/download/22.1.4"
 
 #ifdef PLATFORM_X86_64_LINUX
@@ -218,13 +227,13 @@ static void ensure_llvm(Cmd *cmd) {
     fflush(stdout);
 
     cmd_push(cmd, "curl", "-o", llvm_tar_path, "-L", url);
-    Proc proc = cmd_run_async(cmd, (Cmd_Stdio) {0});
+    Proc proc = cmd_run_async(cmd, CC_NOP, CC_NOP, CC_NOP);
     if (proc.id == PROC_INVALID) {
         error("Could not execute 'curl'");
         goto note;
     }
 
-    int code = cmd_wait(proc);
+    int code = proc_wait(proc);
     if (code) {
         error("Command 'curl' exited abnormally with code %d", code);
         goto note;
@@ -239,13 +248,13 @@ static void ensure_llvm(Cmd *cmd) {
     fflush(stdout);
 
     cmd_push(cmd, "tar", "fx", llvm_tar_path, "-C", llvm_dir_path, "--strip-components=1");
-    proc = cmd_run_async(cmd, (Cmd_Stdio) {0});
+    proc = cmd_run_async(cmd, CC_NOP, CC_NOP, CC_NOP);
     if (proc.id == PROC_INVALID) {
         error("Could not execute 'tar'");
         goto note;
     }
 
-    code = cmd_wait(proc);
+    code = proc_wait(proc);
     if (code) {
         error("Command 'tar' exited abnormally with code %d", code);
         goto note;
@@ -259,7 +268,8 @@ note:
     exit(1);
 }
 
-static bool is_lld_available_in_path(void) {
+static bool is_lld_available_in_path(void)
+{
 #ifdef PLATFORM_X86_64_WINDOWS
     return is_cmd_available_in_path("lld-link");
 #endif // PLATFORM_X86_64_WINDOWS
@@ -274,7 +284,8 @@ static bool is_lld_available_in_path(void) {
 #endif // PLATFORM_ARM64_MACOS
 }
 
-static void build_glos(Cmd *cmd, size_t nprocs) {
+static void build_glos(Cmd *cmd, size_t nprocs)
+{
     ensure_llvm(cmd);
 
     // Check that the contract is OK
@@ -379,10 +390,10 @@ static void build_glos(Cmd *cmd, size_t nprocs) {
         fprintf(stderr, "Building '%s'\n", obj);
         need_linking = true;
 
-        Cmd_Stdio proc_stdio = {0};
+        Cmd_Capture cc_out = CC_NOP;
 
 #ifdef PLATFORM_X86_64_WINDOWS
-        proc_stdio.out = (FILE **) arena_alloc(&temp_arena, sizeof(FILE *));
+        cc_out = CC_TEXT;
         procs.callback_before_wait = filter_cl_exe_output;
 
         cmd_push(cmd, "cl", "/Z7", "/nologo", "/std:c++17", "/c");
@@ -405,7 +416,7 @@ static void build_glos(Cmd *cmd, size_t nprocs) {
         cmd_push(cmd, src);
 
         const char *proc_name = cmd->data[0];
-        const Proc  proc = cmd_run_async(cmd, proc_stdio);
+        const Proc  proc = cmd_run_async(cmd, CC_NOP, cc_out, CC_NOP);
         if (proc.id == PROC_INVALID) {
             error("Could not start process '%s'", proc_name);
             exit(1);
@@ -509,7 +520,7 @@ static void build_glos(Cmd *cmd, size_t nprocs) {
         arena_reset(&default_arena, sv.data);
 
         const char *name = cmd->data[0];
-        if (cmd_run_sync(cmd, (Cmd_Stdio) {0})) {
+        if (cmd_run_sync(cmd)) {
             error("Process '%s' exited abnormally", name);
             exit(1);
         }
@@ -519,7 +530,8 @@ static void build_glos(Cmd *cmd, size_t nprocs) {
     arena_reset(&temp_arena, save);
 }
 
-static void build_stdlib_c_files(Cmd *cmd, size_t nprocs) {
+static void build_stdlib_c_files(Cmd *cmd, size_t nprocs)
+{
     const void *save = arena_alloc(&temp_arena, 0);
     Procs       procs = {.nprocs = nprocs};
 
@@ -557,10 +569,10 @@ static void build_stdlib_c_files(Cmd *cmd, size_t nprocs) {
 
         fprintf(stderr, "Building '%s'\n", obj);
 
-        Cmd_Stdio proc_stdio = {0};
+        Cmd_Capture cc_out = CC_NOP;
 
 #ifdef PLATFORM_X86_64_WINDOWS
-        proc_stdio.out = (FILE **) arena_alloc(&temp_arena, sizeof(FILE *));
+        cc_out = CC_TEXT;
         procs.callback_before_wait = filter_cl_exe_output;
 
         cmd_push(cmd, "cl", "/Z7", "/nologo", "/c", "/O2", "/TC");
@@ -579,7 +591,7 @@ static void build_stdlib_c_files(Cmd *cmd, size_t nprocs) {
         cmd_push(cmd, it.file);
 
         const char *proc_name = cmd->data[0];
-        const Proc  proc = cmd_run_async(cmd, proc_stdio);
+        const Proc  proc = cmd_run_async(cmd, CC_NOP, cc_out, CC_NOP);
         if (proc.id == PROC_INVALID) {
             error("Could not start process '%s'", proc_name);
             exit(1);
@@ -600,7 +612,8 @@ static void build_stdlib_c_files(Cmd *cmd, size_t nprocs) {
     arena_reset(&temp_arena, save);
 }
 
-static char single_char_prompt(FILE *in, FILE *out, const char *choices, const char **descriptions) {
+static char single_char_prompt(FILE *in, FILE *out, const char *choices, const char **descriptions)
+{
     fprintf(out, " (");
     for (const char *p = choices, **d = descriptions; *p; p++, d++) {
         char it = *p;
@@ -638,7 +651,8 @@ static char single_char_prompt(FILE *in, FILE *out, const char *choices, const c
     return 0;
 }
 
-static void print_lines_with_indent(FILE *f, SV sv, const char *indent) {
+static void print_lines_with_indent(FILE *f, SV sv, const char *indent)
+{
     bool not_empty = sv.count != 0;
     if (not_empty) {
         fputs(" {\n", f);
@@ -658,7 +672,8 @@ static void print_lines_with_indent(FILE *f, SV sv, const char *indent) {
     }
 }
 
-static bool parse_uint_from_sv(SV s, size_t *n) {
+static bool parse_uint_from_sv(SV s, size_t *n)
+{
     if (s.data == NULL || n == NULL || s.count == 0) {
         return false;
     }
@@ -682,7 +697,8 @@ static bool parse_uint_from_sv(SV s, size_t *n) {
     return true;
 }
 
-static size_t parse_uint_value(SV value, const char *label, const char *path, size_t row, SV line) {
+static size_t parse_uint_value(SV value, const char *label, const char *path, size_t row, SV line)
+{
     size_t n = 0;
     if (!parse_uint_from_sv(value, &n)) {
         error_at(path, row, value.data - line.data + 1, "Invalid %s '" SV_Fmt "'", label, SV_Arg(value));
@@ -692,7 +708,8 @@ static size_t parse_uint_value(SV value, const char *label, const char *path, si
     return n;
 }
 
-static SV parse_bytes_value(SV value, SV *contents, const char *label, const char *path, size_t *row, SV line) {
+static SV parse_bytes_value(SV value, SV *contents, const char *label, const char *path, size_t *row, SV line)
+{
     SV bytes = {0};
 
     const char *label_full = arena_sprintf(&temp_arena, "%s byte(s) count", label);
@@ -724,7 +741,8 @@ typedef struct {
     SV  err;
 } Test_Info;
 
-static bool test_info_diff(Test_Info expected, Test_Info actual, const char *name) {
+static bool test_info_diff(Test_Info expected, Test_Info actual, const char *name)
+{
     const bool exit_mismatch = expected.exit != actual.exit;
 
     const bool stdout_mismatch = !sv_eq(expected.out, actual.out);
@@ -785,16 +803,15 @@ typedef struct {
     bool        record_exists;
     const char *record_path;
 
-    Proc  proc;
-    FILE *pout;
-    FILE *perr;
+    Proc proc;
 
     Test_Info expected;
 } Test;
 
 typedef DA(Test) Tests;
 
-static void test_prepare_cmd(Test test, Cmd *cmd, const char *optimization_level) {
+static void test_prepare_cmd(Test test, Cmd *cmd, const char *optimization_level)
+{
     cmd_push(cmd, "./glos" EXE_FILE_EXTENSION);
     cmd_push(cmd, "-r");
     cmd_push(cmd, test.name);
@@ -811,8 +828,8 @@ static void tests_flush(
         Test *it = &tests->data[i];
 
         Test_Info actual = {0};
-        if (it->pout) {
-            if (!read_fp(it->pout, &actual.out, arena, true)) {
+        if (it->proc.out) {
+            if (!read_fp(it->proc.out, &actual.out, arena, true)) {
                 error("Could not read standard output of test case '%s'", it->name);
                 exit(1);
             }
@@ -820,15 +837,15 @@ static void tests_flush(
             actual.out = (SV) {0};
         }
 
-        if (it->perr) {
-            if (!read_fp(it->perr, &actual.err, arena, true)) {
+        if (it->proc.err) {
+            if (!read_fp(it->proc.err, &actual.err, arena, true)) {
                 error("Could not read standard error of test case '%s'", it->name);
                 exit(1);
             }
         } else {
             actual.err = (SV) {0};
         }
-        actual.exit = cmd_wait(it->proc);
+        actual.exit = proc_wait(it->proc);
 
         bool need_to_record = false;
         if (it->record_exists) {
@@ -859,12 +876,12 @@ static void tests_flush(
                     for (size_t j = i; j < tests->count; j++) {
                         Test *it = &tests->data[j];
                         if (j > i) {
-                            cmd_wait(it->proc);
+                            proc_wait(it->proc);
                         };
 
                         fprintf(stderr, "[%0*zu/%zu] Replaying %s\n", it->total_digits, it->index, it->total, it->name);
                         test_prepare_cmd(*it, cmd, optimization_level);
-                        it->proc = cmd_run_async(cmd, (Cmd_Stdio) {.out = &it->pout, .err = &it->perr});
+                        it->proc = cmd_run_async(cmd, CC_NOP, CC_TEXT, CC_TEXT);
                     }
                     continue;
                 } else if (choice == 'q') {
@@ -901,18 +918,18 @@ static void tests_flush(
     arena_reset(arena, arena_save);
 }
 
-static void build_test_library(Cmd *cmd, const char *library_path, const char *source_path) {
+static void build_test_library(Cmd *cmd, const char *library_path, const char *source_path)
+{
     if (get_modified_time(library_path) > get_modified_time(source_path)) {
         return;
     }
 
     const char *object_path = temp_replace_suffix(source_path, ".c", OBJ_FILE_EXTENSION);
 
-    Cmd_Stdio proc_stdio = {0};
+    Cmd_Capture cc_out = CC_NOP;
 
 #ifdef PLATFORM_X86_64_WINDOWS
-    FILE *proc_stdout = NULL;
-    proc_stdio.out = &proc_stdout;
+    cc_out = CC_TEXT;
     cmd_push(cmd, "cl", "/nologo", "/c");
     cmd_push(cmd, arena_sprintf(&temp_arena, "/Fo:%s", object_path));
 #else
@@ -924,7 +941,7 @@ static void build_test_library(Cmd *cmd, const char *library_path, const char *s
     cmd_push(cmd, source_path);
 
     const char *proc_name = cmd->data[0];
-    const Proc  proc = cmd_run_async(cmd, proc_stdio);
+    const Proc  proc = cmd_run_async(cmd, CC_NOP, cc_out, CC_NOP);
     if (proc.id == PROC_INVALID) {
         error("Could not start process '%s'", proc_name);
         exit(1);
@@ -934,7 +951,7 @@ static void build_test_library(Cmd *cmd, const char *library_path, const char *s
     filter_cl_exe_output(proc);
 #endif // PLATFORM_X86_64_WINDOWS
 
-    int code = cmd_wait(proc);
+    int code = proc_wait(proc);
     if (code) {
         error("C compiler exited abnormally");
         exit(1);
@@ -954,7 +971,7 @@ static void build_test_library(Cmd *cmd, const char *library_path, const char *s
     cmd_push(cmd, object_path);
 
     proc_name = cmd->data[0];
-    code = cmd_run_sync(cmd, (Cmd_Stdio) {0});
+    code = cmd_run_sync(cmd);
     if (code) {
         error("Process '%s' exited abnormally", proc_name);
         exit(1);
@@ -964,7 +981,8 @@ static void build_test_library(Cmd *cmd, const char *library_path, const char *s
     arena_reset(&temp_arena, object_path);
 }
 
-static int count_digits(int n) {
+static int count_digits(int n)
+{
     int count = 0;
     do {
         n /= 10;
@@ -973,7 +991,8 @@ static int count_digits(int n) {
     return count;
 }
 
-static void run_tests(Cmd *cmd, size_t nprocs, bool interactive, const char *optimization_level) {
+static void run_tests(Cmd *cmd, size_t nprocs, bool interactive, const char *optimization_level)
+{
     Tests       tests = {0};
     const char *temp_save = arena_alloc(&temp_arena, 0);
 
@@ -1050,7 +1069,7 @@ static void run_tests(Cmd *cmd, size_t nprocs, bool interactive, const char *opt
         test.record_exists = record_exists;
         test.record_path = record_path;
 
-        test.proc = cmd_run_async(cmd, (Cmd_Stdio) {.out = &test.pout, .err = &test.perr});
+        test.proc = cmd_run_async(cmd, CC_NOP, CC_TEXT, CC_TEXT);
         test.expected = expected;
         da_push(&tests, test);
 
@@ -1065,7 +1084,8 @@ static void run_tests(Cmd *cmd, size_t nprocs, bool interactive, const char *opt
     arena_reset(&temp_arena, temp_save);
 }
 
-int main(int argc, char **argv) {
+int main(int argc, char **argv)
+{
     basic_init();
     const char *program = shift(&argc, &argv, NULL, NULL);
 
@@ -1089,18 +1109,17 @@ int main(int argc, char **argv) {
                 exit(1);
             }
 
-            Cmd_Stdio stdio = {0};
+            Cmd_Capture cc_out = CC_NOP;
 
 #ifdef PLATFORM_X86_64_WINDOWS
-            FILE *filter = NULL;
-            stdio.out = &filter;
+            cc_out = CC_TEXT;
             cmd_push(&cmd, "cl", "/nologo", arena_sprintf(&temp_arena, "/Fe:%s", bin), src);
 #else
             cmd_push(&cmd, "cc", "-o", bin, src);
 #endif // PLATFORM_X86_64_WINDOWS
 
             const char *name = cmd.data[0];
-            const Proc  proc = cmd_run_async(&cmd, stdio);
+            const Proc  proc = cmd_run_async(&cmd, CC_NOP, cc_out, CC_NOP);
             if (proc.id == PROC_INVALID) {
                 error("Could not execute command '%s'", name);
                 exit(1);
@@ -1110,7 +1129,7 @@ int main(int argc, char **argv) {
             filter_cl_exe_output(proc);
 #endif // PLATFORM_X86_64_WINDOWS
 
-            int code = cmd_wait(proc);
+            int code = proc_wait(proc);
             if (code) {
                 if (!rename_path(old, bin)) {
                     error("Could not rename '%s' to '%s'", old, bin);
@@ -1120,7 +1139,7 @@ int main(int argc, char **argv) {
 
             cmd_push(&cmd, bin);
             cmd_push_many(&cmd, argv, argc);
-            code = cmd_run_sync(&cmd, (Cmd_Stdio) {0});
+            code = cmd_run_sync(&cmd);
             da_free(&cmd);
             exit(code);
         }

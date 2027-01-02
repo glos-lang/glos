@@ -14,7 +14,8 @@
 #endif //  PLATFORM_X86_64_WINDOWS
 
 void error_number_of_values_mismatch(
-    Node *node, size_t lhs_count, size_t rhs_count, const char *lhs_label, const char *rhs_label) {
+    Node *node, size_t lhs_count, size_t rhs_count, const char *lhs_label, const char *rhs_label)
+{
     if (!lhs_label) {
         lhs_label = "on the left hand side";
     }
@@ -34,7 +35,8 @@ void error_number_of_values_mismatch(
     exit(1);
 }
 
-Module *module_get(Parser *p, const char *path) {
+Module *module_get(Parser *p, const char *path)
+{
     assert(p->modules);
     if (!p->modules->table.hasheq) {
         p->modules->table.hasheq = ht_hasheq_cstr;
@@ -59,17 +61,20 @@ Module *module_get(Parser *p, const char *path) {
     return module;
 }
 
-static void error_unexpected(Token token) {
+static void error_unexpected(Token token)
+{
     error_token(EK_ERROR, token, "Unexpected %s", token_kind_to_cstr(token.kind));
     exit(1);
 }
 
-static void buffer_token(Parser *p, Token token) {
+static void buffer_token(Parser *p, Token token)
+{
     p->state.peeked = true;
     p->state.ahead = token;
 }
 
-static Token next_token(Parser *p) {
+static Token next_token(Parser *p)
+{
     if (p->state.peeked) {
         p->state.peeked = false;
         return p->state.ahead;
@@ -78,7 +83,8 @@ static Token next_token(Parser *p) {
     return lexer_iter(&p->state.lexer);
 }
 
-static Token peek_token(Parser *p) {
+static Token peek_token(Parser *p)
+{
     if (p->state.peeked) {
         return p->state.ahead;
     }
@@ -87,7 +93,8 @@ static Token peek_token(Parser *p) {
     return p->state.ahead;
 }
 
-static void split_logical_and(Parser *p, Token *token) {
+static void split_logical_and(Parser *p, Token *token)
+{
     assert(token->kind == TOKEN_LAND);
     token->kind = TOKEN_BAND;
     token->sv.count--;
@@ -99,19 +106,22 @@ static void split_logical_and(Parser *p, Token *token) {
     buffer_token(p, next);
 }
 
-static bool read_token(Parser *p, Token_Kind kind) {
+static bool read_token(Parser *p, Token_Kind kind)
+{
     peek_token(p);
     p->state.peeked = p->state.ahead.kind != kind;
     return !p->state.peeked;
 }
 
-static bool read_token_in_current_line(Parser *p, Token_Kind kind) {
+static bool read_token_in_current_line(Parser *p, Token_Kind kind)
+{
     peek_token(p);
     p->state.peeked = p->state.ahead.kind != kind || p->state.ahead.newline;
     return !p->state.peeked;
 }
 
-static Token expect_token(Parser *p, const Token_Kind *kinds) {
+static Token expect_token(Parser *p, const Token_Kind *kinds)
+{
     const Token token = next_token(p);
     for (const Token_Kind *it = kinds; *it != TOKEN_EOF; it++) {
         if (token.kind == *it) {
@@ -135,11 +145,13 @@ static Token expect_token(Parser *p, const Token_Kind *kinds) {
 }
 #define expect_token(p, ...) expect_token((p), (const Token_Kind[]) {__VA_ARGS__, TOKEN_EOF})
 
-static void consume_tokens(Parser *p, Token_Kind kind) {
+static void consume_tokens(Parser *p, Token_Kind kind)
+{
     while (read_token(p, kind));
 }
 
-static bool read_eol_or_rbrace(Parser *p) {
+static bool read_eol_or_rbrace(Parser *p)
+{
     const Token ahead = peek_token(p);
     if (ahead.newline || ahead.kind == TOKEN_EOL || ahead.kind == TOKEN_EOF || ahead.kind == TOKEN_RBRACE) {
         consume_tokens(p, TOKEN_EOL);
@@ -148,7 +160,8 @@ static bool read_eol_or_rbrace(Parser *p) {
     return false;
 }
 
-static void expect_stmt_terminator(Parser *p) {
+static void expect_stmt_terminator(Parser *p)
+{
     if (read_eol_or_rbrace(p)) {
         return;
     }
@@ -161,7 +174,8 @@ static void expect_stmt_terminator(Parser *p) {
 static Node *parse_expr(Parser *p, Power mbp, bool groups_allowed, bool compounds_allowed, bool *should_be_switch);
 static Node *parse_stmt(Parser *p);
 
-static Node *parse_block(Parser *p, Token token, bool start_new_block) {
+static Node *parse_block(Parser *p, Token token, bool start_new_block)
+{
     Node_Block *block_current_save = p->state.block_current;
 
     Node_Block *block = (Node_Block *) node_alloc(p->module_current, NODE_BLOCK, token);
@@ -340,7 +354,8 @@ parse_if(Parser *p, Token token, bool is_expr, bool compounds_allowed, bool is_c
     return node;
 }
 
-static Node *parse_for(Parser *p, Token token) {
+static Node *parse_for(Parser *p, Token token)
+{
     Node_For *forr = (Node_For *) node_alloc(p->module_current, NODE_FOR, token);
     if (peek_token(p).kind != TOKEN_LBRACE) {
         p->state.range_for = forr;
@@ -389,7 +404,8 @@ static Node *parse_for(Parser *p, Token token) {
     return (Node *) forr;
 }
 
-static void not_in_extern_assert(Parser *p, Token token) {
+static void not_in_extern_assert(Parser *p, Token token)
+{
     if (p->state.in_extern) {
         error_token(EK_ERROR, token, "Extern blocks can only have variable and function definitions");
         exit(1);
@@ -456,7 +472,8 @@ static void definition_lhs_atom_setup(
     }
 }
 
-static void definition_lhs_setup(Parser *p, Node_Define *define, bool is_static, bool is_thread) {
+static void definition_lhs_setup(Parser *p, Node_Define *define, bool is_static, bool is_thread)
+{
     const bool is_assigned = define->expr != NULL;
     define->is_value_known_at_compile_time = define->is_const || !p->state.fn_current || is_static || is_thread;
     define->is_static = is_static;
@@ -510,7 +527,8 @@ static void definition_lhs_setup(Parser *p, Node_Define *define, bool is_static,
             }
 
             size_t iota = 0;
-            ll_foreach2(lhs_iota, rhs_iota, &lhs->nodes, &rhs->nodes) {
+            ll_foreach2(lhs_iota, rhs_iota, &lhs->nodes, &rhs->nodes)
+            {
                 assert(lhs_iota->kind == NODE_ATOM);
                 definition_lhs_atom_setup(
                     p, define, (Node_Atom *) lhs_iota, rhs_iota, is_assigned, iota++, is_static, is_thread);
@@ -520,14 +538,16 @@ static void definition_lhs_setup(Parser *p, Node_Define *define, bool is_static,
             }
         } else {
             size_t iota = 0;
-            ll_foreach(it, &lhs->nodes) {
+            ll_foreach(it, &lhs->nodes)
+            {
                 definition_lhs_atom_setup(p, define, (Node_Atom *) it, NULL, is_assigned, iota++, is_static, is_thread);
             }
         }
     }
 }
 
-static const char *search_paths_find(Parser *p, SV path, bool onlydirs, SV *root) {
+static const char *search_paths_find(Parser *p, SV path, bool onlydirs, SV *root)
+{
     SV          root_path = {0};
     const char *absolute_path = NULL;
 
@@ -581,7 +601,8 @@ static const char *search_paths_find(Parser *p, SV path, bool onlydirs, SV *root
     return NULL;
 }
 
-bool parser_embed(Parser *p, Node_Embed *embed) {
+bool parser_embed(Parser *p, Node_Embed *embed)
+{
     if (!p->embed_interns->hasheq) {
         p->embed_interns->hasheq = ht_hasheq_cstr;
     }
@@ -605,7 +626,8 @@ bool parser_embed(Parser *p, Node_Embed *embed) {
     return true;
 }
 
-bool parser_import(Parser *p, Node_Import *import) {
+bool parser_import(Parser *p, Node_Import *import)
+{
     if (import->module) {
         return false;
     }
@@ -734,7 +756,8 @@ static Node *parse_define(
             define->count = 1;
         } else if (name->kind == NODE_GROUP) {
             Node_Group *group = (Node_Group *) name;
-            ll_foreach(it, &group->nodes) {
+            ll_foreach(it, &group->nodes)
+            {
                 if (it->kind != NODE_ATOM || it->token.kind != TOKEN_IDENT) {
                     illegal = it;
                     break;
@@ -810,7 +833,8 @@ static Node *parse_define(
 
         if (define->expr->kind == NODE_GROUP) {
             Node_Group *group = (Node_Group *) define->expr;
-            ll_foreach(it, &group->nodes) {
+            ll_foreach(it, &group->nodes)
+            {
                 it->is_defined_as_constant = true;
             }
         } else {
@@ -822,7 +846,8 @@ static Node *parse_define(
     return (Node *) define;
 }
 
-static Node *parse_compound(Parser *p, Node *lhs, Token token) {
+static Node *parse_compound(Parser *p, Node *lhs, Token token)
+{
     if (lhs && lhs->kind == NODE_INDEXABLE) {
         ((Node_Indexable *) lhs)->is_compound_constructed = true;
     }
@@ -863,7 +888,8 @@ static Node *parse_compound(Parser *p, Node *lhs, Token token) {
     return (Node *) compound;
 }
 
-static void local_assert(Parser *p, bool expected_is_local, Token token, const char *label) {
+static void local_assert(Parser *p, bool expected_is_local, Token token, const char *label)
+{
     if ((p->state.fn_current != NULL) != expected_is_local) {
         if (!label) {
             label = token_kind_to_cstr(token.kind);
@@ -875,7 +901,8 @@ static void local_assert(Parser *p, bool expected_is_local, Token token, const c
 }
 
 static_assert(COUNT_TOKENS == 97, "");
-static Node *parse_expr(Parser *p, Power mbp, bool groups_allowed, bool compounds_allowed, bool *should_be_switch) {
+static Node *parse_expr(Parser *p, Power mbp, bool groups_allowed, bool compounds_allowed, bool *should_be_switch)
+{
     Node_For *range_for = p->state.range_for; // Only lasts a singular level
     p->state.range_for = false;
 
@@ -1869,7 +1896,8 @@ static Node *parse_expr(Parser *p, Power mbp, bool groups_allowed, bool compound
 }
 
 static_assert(COUNT_NODES == 35, "");
-static Node *parse_stmt(Parser *p) {
+static Node *parse_stmt(Parser *p)
+{
     Node        *node = NULL;
     const size_t infer_indexables_count_save = p->infer_indexables.count;
 
@@ -2280,12 +2308,14 @@ static Node *parse_stmt(Parser *p) {
     return node;
 }
 
-void parser_free(Parser *p) {
+void parser_free(Parser *p)
+{
     da_free(&p->paths);
     da_free(&p->infer_indexables);
 }
 
-Parse_Result parse_file(Parser *p, const char *path) {
+Parse_Result parse_file(Parser *p, const char *path)
+{
     assert(p->modules);
     assert(p->module_current);
     if (!lexer_open(&p->state.lexer, path)) {
@@ -2307,14 +2337,16 @@ Parse_Result parse_file(Parser *p, const char *path) {
     return PARSE_OK;
 }
 
-static int compare_cstrs(const void *a, const void *b) {
+static int compare_cstrs(const void *a, const void *b)
+{
     const char *str1 = *(const char **) a;
     const char *str2 = *(const char **) b;
     return strcmp(str1, str2);
 }
 
 // `path` should be relative. No processing will be done
-static bool get_source_files(const char *path, Paths *items, Arena *a) {
+static bool get_source_files(const char *path, Paths *items, Arena *a)
+{
     bool         result = true;
     const size_t start = items->count;
 
@@ -2416,7 +2448,8 @@ defer:
     return result;
 }
 
-Parse_Result parse_directory(Parser *p, const char *path) {
+Parse_Result parse_directory(Parser *p, const char *path)
+{
     assert(p->modules);
     assert(p->module_current);
 
@@ -2429,7 +2462,7 @@ Parse_Result parse_directory(Parser *p, const char *path) {
             cmd_push(&cmd, arena_sv_to_cstr(&temp_arena, p->self));
             cmd_push(&cmd, "-R", first_path);
 
-            const int code = cmd_run_sync(&cmd, (Cmd_Stdio) {0});
+            const int code = cmd_run_sync(&cmd);
             if (code) {
                 error_standalone(EK_ERROR, "The subprocess for '%s' exited abnormally with code %d", first_path, code);
                 exit(1);
