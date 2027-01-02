@@ -8,7 +8,8 @@
 #include <dirent.h>
 #endif // PLATFORM_X86_64_LINUX
 
-void link_flags_add_libpath(Link_Flags *ls, SV path) {
+void link_flags_add_libpath(Link_Flags *ls, SV path)
+{
 #ifdef PLATFORM_X86_64_WINDOWS
     da_push(ls, arena_sprintf(&default_arena, "/libpath:" SV_Fmt, SV_Arg(path)));
 #else
@@ -16,7 +17,8 @@ void link_flags_add_libpath(Link_Flags *ls, SV path) {
 #endif // PLATFORM_X86_64_WINDOWS
 }
 
-void link_flags_add_libname(Link_Flags *ls, SV name) {
+void link_flags_add_libname(Link_Flags *ls, SV name)
+{
 #ifdef PLATFORM_X86_64_LINUX
     da_push(ls, arena_sprintf(&default_arena, "-l" SV_Fmt, SV_Arg(name)));
 #endif //  PLATFORM_X86_64_LINUX
@@ -35,7 +37,8 @@ void link_flags_add_libname(Link_Flags *ls, SV name) {
 #endif // PLATFORM_X86_64_WINDOWS
 }
 
-static void compiler_init_llvm_target_data(Compiler *c) {
+static void compiler_init_llvm_target_data(Compiler *c)
+{
     if (LLVMInitializeNativeTarget() != 0) {
         error_standalone(EK_ERROR, "Failed to initialize native target");
         exit(1);
@@ -115,7 +118,8 @@ static void compiler_init_llvm_target_data(Compiler *c) {
     free(triple);
 }
 
-size_t compile_sizeof(Compiler *c, Type *type) {
+size_t compile_sizeof(Compiler *c, Type *type)
+{
     if (!c->llvm_target_data) {
         compiler_init_llvm_target_data(c);
     }
@@ -127,7 +131,8 @@ size_t compile_sizeof(Compiler *c, Type *type) {
     return LLVMABISizeOfType(c->llvm_target_data, compile_type(c, type));
 }
 
-size_t compile_offsetof(Compiler *c, Type *type, size_t index) {
+size_t compile_offsetof(Compiler *c, Type *type, size_t index)
+{
     if (!c->llvm_target_data) {
         compiler_init_llvm_target_data(c);
     }
@@ -138,7 +143,8 @@ size_t compile_offsetof(Compiler *c, Type *type, size_t index) {
 }
 
 // Debug info builder, compile unit and module flags. Every module needs its own
-static void worker_init_module(Compiler *c) {
+static void worker_init_module(Compiler *c)
+{
     c->llvm_builder = LLVMCreateBuilderInContext(c->llvm_context);
     c->llvm_debug_builder = LLVMCreateDIBuilder(c->llvm_module);
 
@@ -180,7 +186,8 @@ static void worker_init_module(Compiler *c) {
 
 // Create a compiler with its own LLVM context and module. The results of the analysis are shared with
 // `program`, and must not be modified by the workers
-static void worker_init(Compiler *w, const Compiler *program, Codegen_Shared *shared) {
+static void worker_init(Compiler *w, const Compiler *program, Codegen_Shared *shared)
+{
     *w = *program;
     w->program = program;
     w->shared = shared;
@@ -208,7 +215,8 @@ static void worker_init(Compiler *w, const Compiler *program, Codegen_Shared *sh
 // module, so only one thread at a time may be doing that
 static Mutex inline_lock = MUTEX_INIT;
 
-static void define_inline_fns(Compiler *c) {
+static void define_inline_fns(Compiler *c)
+{
     // Defining one may append more
     for (size_t i = 0; i < c->inline_fns.count; i++) {
         mutex_lock(&inline_lock);
@@ -218,7 +226,8 @@ static void define_inline_fns(Compiler *c) {
     c->inline_fns.count = 0;
 }
 
-static void worker_emit_object(Compiler *c) {
+static void worker_emit_object(Compiler *c)
+{
     LLVMDIBuilderFinalize(c->llvm_debug_builder);
     LLVMDisposeDIBuilder(c->llvm_debug_builder);
 
@@ -259,7 +268,8 @@ typedef struct {
     bool     is_first;
 } Worker;
 
-static void worker_main(void *arg) {
+static void worker_main(void *arg)
+{
     Worker   *worker = arg;
     Compiler *c = &worker->compiler;
 
@@ -294,7 +304,8 @@ static void worker_main(void *arg) {
 // Matches the stack size of the main thread, the code generator is recursive
 #define CODEGEN_STACK_SIZE (64 * 1024 * 1024)
 
-void compiler_build(Compiler *c, const char *output_path) {
+void compiler_build(Compiler *c, const char *output_path)
+{
     const void *checkpoint = arena_alloc(&temp_arena, 0);
 
     assert(c->cmd);
@@ -436,8 +447,18 @@ void compiler_build(Compiler *c, const char *output_path) {
 
         static const char *gcc_base_dirs[] = {
             "/usr/lib/gcc/x86_64-linux-gnu",
+            "/usr/lib/gcc/x86_64-unknown-linux-gnu", // Void Linux (glibc)
+            "/usr/lib/gcc/x86_64-linux-musl",        // Void Linux (musl)
+            "/usr/lib/gcc/x86_64-pc-linux-gnu",      // Arch, Gentoo
+            "/usr/lib/gcc/x86_64-redhat-linux",      // Fedora, RHEL, CentOS
+            "/usr/lib/gcc/x86_64-alpine-linux-musl", // Alpine
+            "/usr/lib/gcc/x86_64-amazon-linux",      // Amazon Linux
+            "/usr/lib/gcc/x86_64-mageia-linux-gnu",  // Mageia
             "/usr/lib/x86_64-redhat-linux",
             "/usr/lib64/gcc/x86_64-linux-gnu",
+            "/usr/lib64/gcc/x86_64-redhat-linux",
+            "/usr/lib64/gcc/x86_64-suse-linux",      // openSUSE
+            "/usr/lib64/gcc/x86_64-slackware-linux", // Slackware
             "/usr/lib/gcc",
             "/usr/lib64/gcc",
         };
