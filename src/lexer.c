@@ -6,7 +6,8 @@
 #include <ctype.h>
 #include <errno.h>
 
-static void lexer_load_first_line_into_pos(Lexer *l) {
+static void lexer_load_first_line_into_pos(Lexer *l)
+{
     l->pos.line = l->sv;
     const char *p = memchr(l->pos.line.data, '\n', l->pos.line.count);
     l->pos.line.count = p ? (size_t) (p - l->pos.line.data) : l->pos.line.count;
@@ -27,7 +28,8 @@ static void lexer_load_first_line_into_pos(Lexer *l) {
     }
 }
 
-bool lexer_open(Lexer *l, const char *path) {
+bool lexer_open(Lexer *l, const char *path)
+{
     memset(l, 0, sizeof(*l));
     if (!read_file(path, &l->sv, &default_arena, true)) {
         return false;
@@ -38,7 +40,8 @@ bool lexer_open(Lexer *l, const char *path) {
     return true;
 }
 
-static void next_char(Lexer *l) {
+static void next_char(Lexer *l)
+{
     if (*l->sv.data == '\n') {
 #ifdef PROFILING
         total_lines_processed++;
@@ -62,7 +65,8 @@ static void next_char(Lexer *l) {
     l->sv.count--;
 }
 
-static char peek_char(Lexer *l, size_t n) {
+static char peek_char(Lexer *l, size_t n)
+{
     if (l->sv.count > n) {
         return l->sv.data[n];
     }
@@ -70,12 +74,14 @@ static char peek_char(Lexer *l, size_t n) {
     return 0;
 }
 
-static char read_char(Lexer *l) {
+static char read_char(Lexer *l)
+{
     next_char(l);
     return l->sv.data[-1];
 }
 
-static bool match_char(Lexer *l, char ch) {
+static bool match_char(Lexer *l, char ch)
+{
     if (l->sv.count && *l->sv.data == ch) {
         next_char(l);
         return true;
@@ -83,12 +89,14 @@ static bool match_char(Lexer *l, char ch) {
     return false;
 }
 
-static void error_unterminated(Lexer *l, Pos begin, const char *label) {
+static void error_unterminated(Lexer *l, Pos begin, const char *label)
+{
     error_range(EK_ERROR, begin, l->pos, "Unterminated %s", label);
     exit(1);
 }
 
-static void skip_whitespace(Lexer *l) {
+static void skip_whitespace(Lexer *l)
+{
     l->newline = false;
     if (l->make_next_newline) {
         l->newline = true;
@@ -162,7 +170,8 @@ static void skip_whitespace(Lexer *l) {
     }
 }
 
-static void error_invalid(Pos pos, SV sv, const char *label) {
+static void error_invalid(Pos pos, SV sv, const char *label)
+{
     const SV     sv_save = sv;
     const Rune   rune = read_rune_from_sv(&sv);
     const size_t count = sv_save.count - sv.count;
@@ -187,7 +196,8 @@ static void error_invalid(Pos pos, SV sv, const char *label) {
     exit(1);
 }
 
-static bool escape_char(char *ch) {
+static bool escape_char(char *ch)
+{
     switch (*ch) {
     case 'e':
         *ch = '\033';
@@ -237,7 +247,8 @@ static bool escape_char(char *ch) {
 }
 
 // For \uXXXX and \UXXXXXXXX. Assume that the '\' has been read.
-static bool parse_rune_from_escape_sequence(Lexer *l, Rune *out, Pos begin, const char *label) {
+static bool parse_rune_from_escape_sequence(Lexer *l, Rune *out, Pos begin, const char *label)
+{
     size_t count = 0;
 
     assert(l->sv.count);
@@ -265,7 +276,8 @@ static bool parse_rune_from_escape_sequence(Lexer *l, Rune *out, Pos begin, cons
     return true;
 }
 
-static Rune next_rune_with_parsed_escape(Lexer *l, Pos begin, const char *label) {
+static Rune next_rune_with_parsed_escape(Lexer *l, Pos begin, const char *label)
+{
     if (!l->sv.count) {
         error_unterminated(l, begin, label);
     }
@@ -302,7 +314,8 @@ static Rune next_rune_with_parsed_escape(Lexer *l, Pos begin, const char *label)
     return rune;
 }
 
-Token lexer_get_string(Lexer *l, Pos pos, Pos begin) {
+Token lexer_get_string(Lexer *l, Pos pos, Pos begin)
+{
     l->inside_string_or_comment = true;
     const size_t default_sb_count_save = default_sb.count;
 
@@ -381,7 +394,8 @@ Token lexer_get_string(Lexer *l, Pos pos, Pos begin) {
     return token;
 }
 
-static bool lexer_rune_is_ident(Lexer *l, size_t *count) {
+static bool lexer_rune_is_ident(Lexer *l, size_t *count, bool allow_nonspacing_mark)
+{
     if (!l->sv.count) {
         return false;
     }
@@ -391,16 +405,21 @@ static bool lexer_rune_is_ident(Lexer *l, size_t *count) {
     if (count) {
         *count = l->sv.count - sv.count;
     }
+
+    if (rune_is_nonspacing_mark(r) && allow_nonspacing_mark) {
+        return true;
+    }
     return r == '_' || rune_is_alpha(r) || rune_is_number(r);
 }
 
-static bool lexer_read_if_rune_is_ident(Lexer *l) {
+static bool lexer_read_if_rune_is_ident(Lexer *l, bool allow_nonspacing_mark)
+{
     if (!l->sv.count) {
         return false;
     }
 
     size_t count = 0;
-    if (!lexer_rune_is_ident(l, &count)) {
+    if (!lexer_rune_is_ident(l, &count, allow_nonspacing_mark)) {
         return false;
     }
 
@@ -410,7 +429,8 @@ static bool lexer_read_if_rune_is_ident(Lexer *l) {
 }
 
 static_assert(COUNT_TOKENS == 97, "");
-Token lexer_iter(Lexer *l) {
+Token lexer_iter(Lexer *l)
+{
     skip_whitespace(l);
 
     Token token = {
@@ -490,7 +510,7 @@ Token lexer_iter(Lexer *l) {
         }
         token.sv.count -= l->sv.count;
 
-        if (l->sv.count && lexer_rune_is_ident(l, NULL)) {
+        if (l->sv.count && lexer_rune_is_ident(l, NULL, true)) {
             error_invalid(l->pos, l->sv, digit);
         }
 
@@ -527,8 +547,8 @@ Token lexer_iter(Lexer *l) {
         exit(1);
     }
 
-    if (lexer_read_if_rune_is_ident(l)) {
-        while (lexer_read_if_rune_is_ident(l));
+    if (lexer_read_if_rune_is_ident(l, false)) {
+        while (lexer_read_if_rune_is_ident(l, true));
         token.sv.count -= l->sv.count;
 
         if (sv_match(token.sv, "true")) {
@@ -790,7 +810,9 @@ Token lexer_iter(Lexer *l) {
         break;
 
     case '@':
-        while (lexer_read_if_rune_is_ident(l));
+        if (lexer_read_if_rune_is_ident(l, false)) {
+            while (lexer_read_if_rune_is_ident(l, true));
+        }
         token.sv.count -= l->sv.count;
 
         if (sv_match(token.sv, "@hash") || sv_match(token.sv, "@format")) {
@@ -802,7 +824,9 @@ Token lexer_iter(Lexer *l) {
         return token;
 
     case '#':
-        while (lexer_read_if_rune_is_ident(l));
+        if (lexer_read_if_rune_is_ident(l, false)) {
+            while (lexer_read_if_rune_is_ident(l, true));
+        }
         token.sv.count -= l->sv.count;
 
         if (sv_match(token.sv, "#if")) {

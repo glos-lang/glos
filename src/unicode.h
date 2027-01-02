@@ -15,5 +15,6 @@ bool rune_is_lower(Rune r);
 bool rune_is_upper(Rune r);
 bool rune_is_alpha(Rune r);
 bool rune_is_number(Rune r);
+bool rune_is_nonspacing_mark(Rune r);
 
 #endif // UNICODE_H
