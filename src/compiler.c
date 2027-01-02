@@ -502,15 +502,14 @@ void compiler_build(Compiler *c, const char *output_path)
         const char *sdk_path = NULL;
         {
             cmd_push(c->cmd, "xcrun", "--show-sdk-path");
-            FILE *f = NULL;
-            Proc  proc = cmd_run_async(c->cmd, (Cmd_Stdio) {.out = &f});
+            Proc proc = cmd_run_async(c->cmd, CC_NOP, CC_TEXT, CC_NOP);
             if (proc.id == PROC_INVALID) {
                 error_standalone(EK_ERROR, "Could not execute 'xcrun'. Make sure a C SDK is setup properly.");
                 exit(1);
             }
 
             SV sv = {0};
-            if (!read_fp(f, &sv, &temp_arena, true)) {
+            if (!read_fp(proc.out, &sv, &temp_arena, true)) {
                 error_standalone(EK_ERROR, "Could not read standard output of 'xcrun'");
                 exit(1);
             }
@@ -532,15 +531,14 @@ void compiler_build(Compiler *c, const char *output_path)
         const char *sdk_version = NULL;
         {
             cmd_push(c->cmd, "xcrun", "--show-sdk-version");
-            FILE *f = NULL;
-            Proc  proc = cmd_run_async(c->cmd, (Cmd_Stdio) {.out = &f});
+            Proc proc = cmd_run_async(c->cmd, CC_NOP, CC_TEXT, CC_NOP);
             if (proc.id == PROC_INVALID) {
                 error_standalone(EK_ERROR, "Could not execute 'xcrun'. Make sure a C SDK is setup properly.");
                 exit(1);
             }
 
             SV sv = {0};
-            if (!read_fp(f, &sv, &temp_arena, true)) {
+            if (!read_fp(proc.out, &sv, &temp_arena, true)) {
                 error_standalone(EK_ERROR, "Could not read standard output of 'xcrun'");
                 exit(1);
             }
